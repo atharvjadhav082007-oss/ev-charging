@@ -1,18 +1,123 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, Pressable, Dimensions } from 'react-native';
+import React, { useState, useEffect } from 'react';
+import { View, Text, StyleSheet, Pressable, Dimensions, ActivityIndicator } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors } from '../../constants/colors';
 import { fonts } from '../../constants/fonts';
-import { stations } from '../../data/dummyData';
+import { stations as dummyStations, Station } from '../../data/dummyData';
 
 const { width, height } = Dimensions.get('window');
 
+const API_KEY = 'a955b57b-2cd5-4438-9ad4-25e3a9239436';
+const PUNE_LAT = 18.5204;
+const PUNE_LNG = 73.8567;
+
 export default function MapScreen() {
   const router = useRouter();
-  const [selectedStation, setSelectedStation] = useState<typeof stations[0] | null>(null);
+  const [selectedStation, setSelectedStation] = useState<Station | null>(null);
+  const [stationList, setStationList] = useState<Station[]>(dummyStations);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [apiError, setApiError] = useState<string | null>(null);
 
-  // Since react-native-maps requires native builds, we show a mock map UI for Expo Go
+  useEffect(() => {
+    async function fetchStations() {
+      try {
+        setIsLoading(true);
+        const url = `https://api.openchargemap.io/v3/poi?maxresults=10&latitude=${PUNE_LAT}&longitude=${PUNE_LNG}&distance=15&distanceunit=Miles`;
+        
+        const response = await fetch(url, {
+          method: 'GET',
+          headers: {
+            'X-API-Key': API_KEY,
+            'Content-Type': 'application/json',
+          },
+        });
+
+        if (!response.ok) {
+          throw new Error(`HTTP error! status: ${response.status}`);
+        }
+
+        const data = await response.json();
+        
+        if (data && Array.isArray(data) && data.length > 0) {
+          const mappedStations: Station[] = data.map((poi: any, index: number) => {
+            const addressInfo = poi.AddressInfo || {};
+            const connections = poi.Connections || [];
+            
+            const connectors = connections.map((c: any) => {
+              let type: 'CCS2' | 'Type2' | 'CHAdeMO' = 'CCS2';
+              const title = (c.ConnectionType?.Title || '').toLowerCase();
+              if (title.includes('type 2') || title.includes('type2')) {
+                type = 'Type2';
+              } else if (title.includes('chademo')) {
+                type = 'CHAdeMO';
+              }
+              return {
+                type,
+                powerKw: c.PowerKW || 50,
+                count: c.Quantity || 1,
+                available: c.StatusType?.IsOperational !== false ? (c.Quantity || 1) : 0,
+                status: c.StatusType?.IsOperational !== false ? 'Available' : 'Faulted',
+              };
+            });
+
+            return {
+              id: String(poi.ID || `api-${index}`),
+              name: addressInfo.Title || `EV Station #${poi.ID}`,
+              network: poi.OperatorInfo?.Title || 'Independent Network',
+              networkColor: index % 2 === 0 ? colors.accentGreen : colors.blue,
+              address: addressInfo.AddressLine1 || addressInfo.AddressLine2 || 'Pune, MH',
+              lat: addressInfo.Latitude || PUNE_LAT,
+              lng: addressInfo.Longitude || PUNE_LNG,
+              connectors: connectors.length > 0 ? connectors : [{ type: 'CCS2', powerKw: 50, count: 1, available: 1, status: 'Available' }],
+              pricePerKwh: 16 + (index % 4),
+              rating: Number((4.0 + (poi.ID % 10) / 10).toFixed(1)),
+              ratingBreakdown: { speed: 4.2, cleanliness: 4.5, amenities: 4.1 },
+              hours: '24×7',
+              is24x7: true,
+              amenities: ['Parking', 'Restroom'],
+              amenityEmojis: ['🅿️', '🚻'],
+              nearbyPlaces: [],
+              reviews: [],
+              distance: addressInfo.Distance ? `${addressInfo.Distance.toFixed(1)} mi` : '2.1 mi',
+              status: connectors.some((c: any) => c.available > 0) ? 'Available' : 'Busy',
+            };
+          });
+
+          setStationList(mappedStations);
+        }
+      } catch (err: any) {
+        console.error('Error fetching from Open Charge Map API:', err);
+        setApiError(err.message || 'Failed to load live API data');
+      } finally {
+        setIsLoading(false);
+      }
+    }
+
+    fetchStations();
+  }, []);
+
+  // Map latitude/longitude boundaries to fit Pune simulation
+  const getSimulatedPosition = (lat: number, lng: number, index: number) => {
+    const minLat = PUNE_LAT - 0.15;
+    const maxLat = PUNE_LAT + 0.15;
+    const minLng = PUNE_LNG - 0.15;
+    const maxLng = PUNE_LNG + 0.15;
+
+    let latPct = (lat - minLat) / (maxLat - minLat);
+    let lngPct = (lng - minLng) / (maxLng - minLng);
+
+    // Keep within bounds
+    latPct = Math.max(0, Math.min(1, latPct));
+    lngPct = Math.max(0, Math.min(1, lngPct));
+
+    // Scatter inside 15% to 75% region of screen
+    const top = `${15 + (1 - latPct) * 60}%`;
+    const left = `${15 + lngPct * 65}%`;
+
+    return { top, left };
+  };
+
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       {/* Search overlay */}
@@ -21,6 +126,14 @@ export default function MapScreen() {
           <Text style={styles.searchIcon}>🔍</Text>
           <Text style={styles.searchPlaceholder}>Search charging stations...</Text>
         </View>
+      </View>
+
+      {/* API Key Status overlay at top right below search */}
+      <View style={styles.apiKeyBadge}>
+        <View style={styles.apiDot} />
+        <Text style={styles.apiKeyText} numberOfLines={1}>
+          API Key: {API_KEY.slice(0, 8)}... (Open Charge Map)
+        </Text>
       </View>
 
       {/* Mock Map Area */}
@@ -35,46 +148,48 @@ export default function MapScreen() {
           ))}
         </View>
 
-        {/* Station Markers */}
-        {stations.map((station, index) => {
-          const positions = [
-            { top: '20%', left: '70%' },
-            { top: '35%', left: '25%' },
-            { top: '45%', left: '60%' },
-            { top: '55%', left: '40%' },
-            { top: '65%', left: '20%' },
-          ];
-          const pos = positions[index] || positions[0];
-          const isSelected = selectedStation?.id === station.id;
-          const markerColor = station.status === 'Available' ? colors.accentGreen : colors.accentOrange;
+        {isLoading ? (
+          <View style={styles.loadingContainer}>
+            <ActivityIndicator size="large" color={colors.accentGreen} />
+            <Text style={styles.loadingText}>Fetching stations from Open Charge Map...</Text>
+          </View>
+        ) : (
+          /* Station Markers */
+          stationList.map((station, index) => {
+            const pos = getSimulatedPosition(station.lat, station.lng, index);
+            const isSelected = selectedStation?.id === station.id;
+            const markerColor = station.status === 'Available' ? colors.accentGreen : colors.accentOrange;
 
-          return (
-            <Pressable
-              key={station.id}
-              onPress={() => setSelectedStation(station)}
-              style={[styles.marker, { top: pos.top, left: pos.left }]}
-            >
-              <View style={[
-                styles.markerDot,
-                { backgroundColor: markerColor },
-                isSelected && styles.markerDotSelected,
-              ]}>
-                <Text style={styles.markerIcon}>⚡</Text>
-              </View>
-              {isSelected && (
-                <View style={styles.markerLabel}>
-                  <Text style={styles.markerLabelText} numberOfLines={1}>
-                    {station.name.split('—')[0]}
-                  </Text>
+            return (
+              <Pressable
+                key={station.id}
+                onPress={() => setSelectedStation(station)}
+                style={[styles.marker, { top: pos.top as any, left: pos.left as any }]}
+              >
+                <View style={[
+                  styles.markerDot,
+                  { backgroundColor: markerColor },
+                  isSelected && styles.markerDotSelected,
+                ]}>
+                  <Text style={styles.markerIcon}>⚡</Text>
                 </View>
-              )}
-            </Pressable>
-          );
-        })}
+                {isSelected && (
+                  <View style={styles.markerLabel}>
+                    <Text style={styles.markerLabelText} numberOfLines={1}>
+                      {station.name.split('—')[0]}
+                    </Text>
+                  </View>
+                )}
+              </Pressable>
+            );
+          })
+        )}
 
         {/* Map label */}
         <View style={styles.mapLabel}>
-          <Text style={styles.mapLabelText}>📍 Pune, Maharashtra</Text>
+          <Text style={styles.mapLabelText}>
+            📍 Pune, Maharashtra {apiError ? '(Dummy Data Loaded)' : ''}
+          </Text>
         </View>
       </View>
 
@@ -85,8 +200,8 @@ export default function MapScreen() {
           <View style={styles.sheetContent}>
             <View style={styles.sheetHeader}>
               <View style={styles.sheetHeaderLeft}>
-                <Text style={styles.sheetName}>{selectedStation.name}</Text>
-                <Text style={styles.sheetAddress}>{selectedStation.address}</Text>
+                <Text style={styles.sheetName} numberOfLines={1}>{selectedStation.name}</Text>
+                <Text style={styles.sheetAddress} numberOfLines={1}>{selectedStation.address}</Text>
               </View>
               <View style={styles.ratingBadge}>
                 <Text style={styles.ratingStar}>★</Text>
@@ -134,7 +249,7 @@ export default function MapScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0D1117',
+    backgroundColor: '#000000',
   },
   searchOverlay: {
     position: 'absolute',
@@ -162,13 +277,39 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: colors.textSecondary,
   },
+  apiKeyBadge: {
+    position: 'absolute',
+    top: 135,
+    right: 20,
+    zIndex: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#000000E0',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  apiDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: colors.accentGreen,
+    marginRight: 6,
+  },
+  apiKeyText: {
+    fontFamily: fonts.jetBrains.bold,
+    fontSize: 10,
+    color: colors.textSecondary,
+  },
   mapArea: {
     flex: 1,
-    backgroundColor: '#0D1117',
+    backgroundColor: '#000000',
     position: 'relative',
   },
   mapGrid: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
   },
   gridLine: {
     position: 'absolute',
@@ -183,6 +324,19 @@ const styles = StyleSheet.create({
     bottom: 0,
     width: 1,
     backgroundColor: colors.border + '20',
+  },
+  loadingContainer: {
+    ...StyleSheet.absoluteFill,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#000000B0',
+    zIndex: 5,
+  },
+  loadingText: {
+    fontFamily: fonts.dmSans.medium,
+    fontSize: 12,
+    color: colors.textSecondary,
+    marginTop: 10,
   },
   marker: {
     position: 'absolute',

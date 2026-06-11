@@ -6,7 +6,7 @@ import { colors } from '../../constants/colors';
 interface GradientCardProps {
   children: React.ReactNode;
   style?: ViewStyle;
-  gradientColors?: string[];
+  gradientColors?: readonly [string, string, ...string[]];
   borderColor?: string;
 }
 
