@@ -404,6 +404,7 @@ export const vehicleTypes = [
 ];
 
 export const vehicleBrands: VehicleBrand[] = [
+  // ── TATA ──
   {
     name: 'Tata',
     models: [
@@ -411,8 +412,14 @@ export const vehicleBrands: VehicleBrand[] = [
       { name: 'Nexon EV', batteryKwh: 30.2 },
       { name: 'Tigor EV', batteryKwh: 26 },
       { name: 'Punch EV', batteryKwh: 35 },
+      { name: 'Tiago EV', batteryKwh: 24 },
+      { name: 'Tiago EV Facelift', batteryKwh: 24 },
+      { name: 'Sierra EV', batteryKwh: 69 },
+      { name: 'Avinya', batteryKwh: 60 },
+      { name: 'Altroz EV', batteryKwh: 30 },
     ],
   },
+  // ── OLA ──
   {
     name: 'Ola',
     models: [
@@ -421,6 +428,7 @@ export const vehicleBrands: VehicleBrand[] = [
       { name: 'S1 X', batteryKwh: 3.0 },
     ],
   },
+  // ── ATHER ──
   {
     name: 'Ather',
     models: [
@@ -429,23 +437,186 @@ export const vehicleBrands: VehicleBrand[] = [
       { name: 'Rizta', batteryKwh: 3.7 },
     ],
   },
+  // ── MG ──
   {
     name: 'MG',
     models: [
       { name: 'ZS EV', batteryKwh: 50.3 },
       { name: 'Comet EV', batteryKwh: 17.3 },
+      { name: 'Cyberster', batteryKwh: 77 },
+      { name: 'IM6', batteryKwh: 100 },
     ],
   },
+  // ── HYUNDAI ──
   {
     name: 'Hyundai',
     models: [
       { name: 'Ioniq 5', batteryKwh: 72.6 },
       { name: 'Kona Electric', batteryKwh: 39.2 },
+      { name: 'Ioniq 6', batteryKwh: 77.4 },
+      { name: 'Ioniq 9', batteryKwh: 110 },
+    ],
+  },
+  // ── MAHINDRA ──
+  {
+    name: 'Mahindra',
+    models: [
+      { name: 'XUV400 EV', batteryKwh: 39.4 },
+      { name: 'XUV 3XO EV', batteryKwh: 35 },
+      { name: 'BE 6', batteryKwh: 79 },
+    ],
+  },
+  // ── KIA ──
+  {
+    name: 'Kia',
+    models: [
+      { name: 'EV6', batteryKwh: 77.4 },
+      { name: 'EV9', batteryKwh: 99.8 },
+      { name: 'Carens Clavis EV', batteryKwh: 51.4 },
+    ],
+  },
+  // ── BMW ──
+  {
+    name: 'BMW',
+    models: [
+      { name: 'iX', batteryKwh: 111.5 },
+      { name: 'i5', batteryKwh: 81.2 },
+      { name: 'i4', batteryKwh: 83.9 },
+      { name: 'iX1', batteryKwh: 64.7 },
+      { name: 'iX1 LWB', batteryKwh: 64.7 },
+    ],
+  },
+  // ── PORSCHE ──
+  {
+    name: 'Porsche',
+    models: [
+      { name: 'Macan Turbo EV', batteryKwh: 100 },
+      { name: 'Cayenne EV', batteryKwh: 122 },
+      { name: 'Taycan', batteryKwh: 93.4 },
+    ],
+  },
+  // ── MINI ──
+  {
+    name: 'Mini',
+    models: [
+      { name: 'Countryman Electric', batteryKwh: 66.5 },
+      { name: 'Cooper Electric', batteryKwh: 54.2 },
+    ],
+  },
+  // ── LOTUS ──
+  {
+    name: 'Lotus',
+    models: [
+      { name: 'Emeya', batteryKwh: 102 },
+      { name: 'Eletre', batteryKwh: 112 },
+    ],
+  },
+  // ── MERCEDES-BENZ ──
+  {
+    name: 'Mercedes-Benz',
+    models: [
+      { name: 'EQS 450+', batteryKwh: 107.8 },
+      { name: 'EQS SUV', batteryKwh: 107.8 },
+      { name: 'Maybach EQS SUV', batteryKwh: 107.8 },
+      { name: 'AMG EQS', batteryKwh: 107.8 },
+      { name: 'EQE SUV', batteryKwh: 90.6 },
+      { name: 'EQB', batteryKwh: 66.5 },
+      { name: 'G580 with EQ Technology', batteryKwh: 116 },
+    ],
+  },
+  // ── AUDI ──
+  {
+    name: 'Audi',
+    models: [
+      { name: 'e-tron', batteryKwh: 95 },
+      { name: 'e-tron Sportback', batteryKwh: 95 },
+      { name: 'Q8 e-tron', batteryKwh: 114 },
+      { name: 'Q8 Sportback e-tron', batteryKwh: 114 },
+      { name: 'e-tron GT', batteryKwh: 93.4 },
+    ],
+  },
+  // ── BYD ──
+  {
+    name: 'BYD',
+    models: [
+      { name: 'Atto 3', batteryKwh: 60.5 },
+      { name: 'eMax 7', batteryKwh: 71.8 },
+      { name: 'Sealion 7', batteryKwh: 82.5 },
+      { name: 'Seal', batteryKwh: 82.5 },
+    ],
+  },
+  // ── VINFAST ──
+  {
+    name: 'VinFast',
+    models: [
+      { name: 'VF 6', batteryKwh: 59.6 },
+      { name: 'VF 7', batteryKwh: 75.3 },
+      { name: 'VF MPV 7', batteryKwh: 80 },
+    ],
+  },
+  // ── MARUTI SUZUKI ──
+  {
+    name: 'Maruti Suzuki',
+    models: [
+      { name: 'e Vitara', batteryKwh: 61 },
+    ],
+  },
+  // ── TOYOTA ──
+  {
+    name: 'Toyota',
+    models: [
+      { name: 'Urban Cruiser Ebella', batteryKwh: 61 },
+      { name: 'bZ4X', batteryKwh: 71.4 },
+    ],
+  },
+  // ── SKODA ──
+  {
+    name: 'Skoda',
+    models: [
+      { name: 'Enyaq', batteryKwh: 77 },
+      { name: 'Enyaq Coupé', batteryKwh: 77 },
+    ],
+  },
+  // ── TESLA ──
+  {
+    name: 'Tesla',
+    models: [
+      { name: 'Model 3', batteryKwh: 82 },
+      { name: 'Model Y', batteryKwh: 82 },
+      { name: 'Model S', batteryKwh: 100 },
+    ],
+  },
+  // ── VOLKSWAGEN ──
+  {
+    name: 'Volkswagen',
+    models: [
+      { name: 'ID.4', batteryKwh: 77 },
+      { name: 'ID.6', batteryKwh: 77 },
+    ],
+  },
+  // ── CITROEN ──
+  {
+    name: 'Citroen',
+    models: [
+      { name: 'eC3', batteryKwh: 29.2 },
+    ],
+  },
+  // ── ROLLS-ROYCE ──
+  {
+    name: 'Rolls-Royce',
+    models: [
+      { name: 'Spectre', batteryKwh: 102 },
     ],
   },
 ];
 
-export const brandChips = ['Tata', 'Ola', 'Ather', 'MG', 'Hyundai'];
+export const brandChips = [
+  'Tata', 'Ola', 'Ather', 'MG', 'Hyundai',
+  'Mahindra', 'Kia', 'BMW', 'Porsche', 'Mini',
+  'Lotus', 'Mercedes-Benz', 'Audi', 'BYD',
+  'VinFast', 'Maruti Suzuki', 'Toyota', 'Skoda',
+  'Tesla', 'Volkswagen', 'Citroen', 'Rolls-Royce',
+];
 
 // ─── USER PROFILE ────────────────────────────────────────────
 
