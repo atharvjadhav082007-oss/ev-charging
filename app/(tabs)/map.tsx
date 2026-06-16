@@ -1,121 +1,201 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, Pressable, Dimensions, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, Pressable, Dimensions, ActivityIndicator, Alert, TextInput } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import MapView, { Marker, PROVIDER_GOOGLE } from '../../components/Map';
+import * as Location from 'expo-location';
 import { colors } from '../../constants/colors';
 import { fonts } from '../../constants/fonts';
 import { stations as dummyStations, Station } from '../../data/dummyData';
 
 const { width, height } = Dimensions.get('window');
 
-const API_KEY = 'a955b57b-2cd5-4438-9ad4-25e3a9239436';
-const PUNE_LAT = 18.5204;
-const PUNE_LNG = 73.8567;
+const API_KEY = '697bbf00-b288-46a2-b2bf-c8d3d40a5206';
+// Default to Pune if location fails
+const DEFAULT_LAT = 18.5204;
+const DEFAULT_LNG = 73.8567;
+
+const mapDarkStyle = [
+  { "elementType": "geometry", "stylers": [{ "color": "#111827" }] },
+  { "elementType": "labels.icon", "stylers": [{ "visibility": "off" }] },
+  { "elementType": "labels.text.fill", "stylers": [{ "color": "#94A3B8" }] },
+  { "elementType": "labels.text.stroke", "stylers": [{ "color": "#0A0E1A" }] },
+  { "featureType": "administrative.land_parcel", "elementType": "labels.text.fill", "stylers": [{ "color": "#bdbdbd" }] },
+  { "featureType": "poi", "elementType": "geometry", "stylers": [{ "color": "#1A2035" }] },
+  { "featureType": "poi", "elementType": "labels.text.fill", "stylers": [{ "color": "#94A3B8" }] },
+  { "featureType": "poi.park", "elementType": "geometry", "stylers": [{ "color": "#181818" }] },
+  { "featureType": "poi.park", "elementType": "labels.text.fill", "stylers": [{ "color": "#616161" }] },
+  { "featureType": "road", "elementType": "geometry", "stylers": [{ "color": "#2D3748" }] },
+  { "featureType": "road.arterial", "elementType": "labels.text.fill", "stylers": [{ "color": "#757575" }] },
+  { "featureType": "road.highway", "elementType": "geometry", "stylers": [{ "color": "#2D3748" }] },
+  { "featureType": "road.highway", "elementType": "labels.text.fill", "stylers": [{ "color": "#616161" }] },
+  { "featureType": "road.local", "elementType": "labels.text.fill", "stylers": [{ "color": "#9e9e9e" }] },
+  { "featureType": "transit.line", "elementType": "geometry", "stylers": [{ "color": "#3B82F6" }] },
+  { "featureType": "transit.station", "elementType": "geometry", "stylers": [{ "color": "#eeeeee" }] },
+  { "featureType": "water", "elementType": "geometry", "stylers": [{ "color": "#0A0E1A" }] },
+  { "featureType": "water", "elementType": "labels.text.fill", "stylers": [{ "color": "#9e9e9e" }] }
+];
 
 export default function MapScreen() {
   const router = useRouter();
   const [selectedStation, setSelectedStation] = useState<Station | null>(null);
-  const [stationList, setStationList] = useState<Station[]>(dummyStations);
+  const [stationList, setStationList] = useState<Station[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isSearching, setIsSearching] = useState<boolean>(false);
+  const [searchQuery, setSearchQuery] = useState<string>('');
   const [apiError, setApiError] = useState<string | null>(null);
+  const [userLocation, setUserLocation] = useState<{lat: number, lng: number} | null>(null);
+  const [locationName, setLocationName] = useState<string>('Your Location');
 
-  useEffect(() => {
-    async function fetchStations() {
-      try {
-        setIsLoading(true);
-        const url = `https://api.openchargemap.io/v3/poi?maxresults=10&latitude=${PUNE_LAT}&longitude=${PUNE_LNG}&distance=15&distanceunit=Miles`;
-        
-        const response = await fetch(url, {
-          method: 'GET',
-          headers: {
-            'X-API-Key': API_KEY,
-            'Content-Type': 'application/json',
-          },
-        });
+  const fetchStationsForLocation = async (lat: number, lng: number) => {
+    try {
+      setIsLoading(true);
+      const params = {
+        output: "json",
+        key: API_KEY,
+        latitude: lat.toString(),
+        longitude: lng.toString(),
+        distance: "20"
+      };
 
-        if (!response.ok) {
-          throw new Error(`HTTP error! status: ${response.status}`);
-        }
+      const queryString = Object.entries(params)
+        .map(([key, value]) => `${key}=${encodeURIComponent(value)}`)
+        .join("&");
 
-        const data = await response.json();
-        
-        if (data && Array.isArray(data) && data.length > 0) {
-          const mappedStations: Station[] = data.map((poi: any, index: number) => {
-            const addressInfo = poi.AddressInfo || {};
-            const connections = poi.Connections || [];
-            
-            const connectors = connections.map((c: any) => {
-              let type: 'CCS2' | 'Type2' | 'CHAdeMO' = 'CCS2';
-              const title = (c.ConnectionType?.Title || '').toLowerCase();
-              if (title.includes('type 2') || title.includes('type2')) {
-                type = 'Type2';
-              } else if (title.includes('chademo')) {
-                type = 'CHAdeMO';
-              }
-              return {
-                type,
-                powerKw: c.PowerKW || 50,
-                count: c.Quantity || 1,
-                available: c.StatusType?.IsOperational !== false ? (c.Quantity || 1) : 0,
-                status: c.StatusType?.IsOperational !== false ? 'Available' : 'Faulted',
-              };
-            });
+      const url = `https://api.openchargemap.io/v3/poi/?${queryString}`;
+      
+      const response = await fetch(url);
 
+      if (!response.ok) {
+        throw new Error(`HTTP error! status: ${response.status}`);
+      }
+
+      const data = await response.json();
+      
+      if (data && Array.isArray(data) && data.length > 0) {
+        const mappedStations: Station[] = data.map((poi: any, index: number) => {
+          const addressInfo = poi.AddressInfo || {};
+          const connections = poi.Connections || [];
+          
+          const connectors = connections.map((c: any) => {
+            let type: 'CCS2' | 'Type2' | 'CHAdeMO' = 'CCS2';
+            const title = (c.ConnectionType?.Title || '').toLowerCase();
+            if (title.includes('type 2') || title.includes('type2')) {
+              type = 'Type2';
+            } else if (title.includes('chademo')) {
+              type = 'CHAdeMO';
+            }
             return {
-              id: String(poi.ID || `api-${index}`),
-              name: addressInfo.Title || `EV Station #${poi.ID}`,
-              network: poi.OperatorInfo?.Title || 'Independent Network',
-              networkColor: index % 2 === 0 ? colors.accentGreen : colors.blue,
-              address: addressInfo.AddressLine1 || addressInfo.AddressLine2 || 'Pune, MH',
-              lat: addressInfo.Latitude || PUNE_LAT,
-              lng: addressInfo.Longitude || PUNE_LNG,
-              connectors: connectors.length > 0 ? connectors : [{ type: 'CCS2', powerKw: 50, count: 1, available: 1, status: 'Available' }],
-              pricePerKwh: 16 + (index % 4),
-              rating: Number((4.0 + (poi.ID % 10) / 10).toFixed(1)),
-              ratingBreakdown: { speed: 4.2, cleanliness: 4.5, amenities: 4.1 },
-              hours: '24×7',
-              is24x7: true,
-              amenities: ['Parking', 'Restroom'],
-              amenityEmojis: ['🅿️', '🚻'],
-              nearbyPlaces: [],
-              reviews: [],
-              distance: addressInfo.Distance ? `${addressInfo.Distance.toFixed(1)} mi` : '2.1 mi',
-              status: connectors.some((c: any) => c.available > 0) ? 'Available' : 'Busy',
+              type,
+              powerKw: c.PowerKW || 50,
+              count: c.Quantity || 1,
+              available: c.StatusType?.IsOperational !== false ? (c.Quantity || 1) : 0,
+              status: c.StatusType?.IsOperational !== false ? 'Available' : 'Faulted',
             };
           });
 
-          setStationList(mappedStations);
-        }
-      } catch (err: any) {
-        console.error('Error fetching from Open Charge Map API:', err);
-        setApiError(err.message || 'Failed to load live API data');
-      } finally {
-        setIsLoading(false);
+          return {
+            id: String(poi.ID || `api-${index}`),
+            name: addressInfo.Title || `EV Station #${poi.ID}`,
+            network: poi.OperatorInfo?.Title || 'Independent Network',
+            networkColor: index % 2 === 0 ? colors.accentGreen : colors.blue,
+            address: addressInfo.AddressLine1 || addressInfo.AddressLine2 || `${addressInfo.Town || 'Unknown City'}, ${addressInfo.StateOrProvince || ''}`,
+            lat: addressInfo.Latitude || lat,
+            lng: addressInfo.Longitude || lng,
+            connectors: connectors.length > 0 ? connectors : [{ type: 'CCS2', powerKw: 50, count: 1, available: 1, status: 'Available' }],
+            pricePerKwh: 16 + (index % 4),
+            rating: Number((4.0 + (poi.ID % 10) / 10).toFixed(1)),
+            ratingBreakdown: { speed: 4.2, cleanliness: 4.5, amenities: 4.1 },
+            hours: '24×7',
+            is24x7: true,
+            amenities: ['Parking', 'Restroom'],
+            amenityEmojis: ['🅿️', '🚻'],
+            nearbyPlaces: [],
+            reviews: [],
+            distance: addressInfo.Distance ? `${addressInfo.Distance.toFixed(1)} km` : 'Unknown',
+            status: connectors.some((c: any) => c.available > 0) ? 'Available' : 'Busy',
+          };
+        });
+
+        setStationList(mappedStations);
+      } else {
+        setStationList([]);
       }
+    } catch (err: any) {
+      console.error('Error fetching from Open Charge Map API:', err);
+      setApiError(err.message || 'Failed to load live API data');
+      setStationList(dummyStations); // Fallback to dummy data on error
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    async function setupInitialMap() {
+      let currentLat = DEFAULT_LAT;
+      let currentLng = DEFAULT_LNG;
+      
+      try {
+        // Request location permissions
+        let { status } = await Location.requestForegroundPermissionsAsync();
+        if (status === 'granted') {
+          let location = await Location.getCurrentPositionAsync({});
+          currentLat = location.coords.latitude;
+          currentLng = location.coords.longitude;
+          setUserLocation({ lat: currentLat, lng: currentLng });
+          setLocationName('Your Location');
+        } else {
+          setApiError("Location permission denied. Showing default area.");
+          setUserLocation({ lat: currentLat, lng: currentLng });
+          setLocationName('Pune, Maharashtra');
+        }
+      } catch (e) {
+        setUserLocation({ lat: currentLat, lng: currentLng });
+        setLocationName('Pune, Maharashtra');
+      }
+
+      fetchStationsForLocation(currentLat, currentLng);
     }
 
-    fetchStations();
+    setupInitialMap();
   }, []);
 
-  // Map latitude/longitude boundaries to fit Pune simulation
-  const getSimulatedPosition = (lat: number, lng: number, index: number) => {
-    const minLat = PUNE_LAT - 0.15;
-    const maxLat = PUNE_LAT + 0.15;
-    const minLng = PUNE_LNG - 0.15;
-    const maxLng = PUNE_LNG + 0.15;
+  const handleSearch = async () => {
+    if (!searchQuery.trim()) return;
+    
+    try {
+      setIsSearching(true);
+      const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(searchQuery)}`;
+      const response = await fetch(url);
+      const data = await response.json();
+      
+      if (data && data.length > 0) {
+        const lat = parseFloat(data[0].lat);
+        const lon = parseFloat(data[0].lon);
+        const name = data[0].display_name.split(',')[0]; // Get the most relevant part
+        
+        setUserLocation({ lat, lng: lon });
+        setLocationName(name);
+        setSelectedStation(null);
+        
+        // Fetch EV stations for this new location
+        fetchStationsForLocation(lat, lon);
+      } else {
+        Alert.alert('Location not found', 'Could not find the location you searched for.');
+      }
+    } catch (err) {
+      console.error(err);
+      Alert.alert('Error', 'Failed to search for location.');
+    } finally {
+      setIsSearching(false);
+    }
+  };
 
-    let latPct = (lat - minLat) / (maxLat - minLat);
-    let lngPct = (lng - minLng) / (maxLng - minLng);
-
-    // Keep within bounds
-    latPct = Math.max(0, Math.min(1, latPct));
-    lngPct = Math.max(0, Math.min(1, lngPct));
-
-    // Scatter inside 15% to 75% region of screen
-    const top = `${15 + (1 - latPct) * 60}%`;
-    const left = `${15 + lngPct * 65}%`;
-
-    return { top, left };
+  const initialRegion = {
+    latitude: userLocation?.lat || DEFAULT_LAT,
+    longitude: userLocation?.lng || DEFAULT_LNG,
+    latitudeDelta: 0.1,
+    longitudeDelta: 0.1,
   };
 
   return (
@@ -124,7 +204,16 @@ export default function MapScreen() {
       <View style={styles.searchOverlay}>
         <View style={styles.searchBar}>
           <Text style={styles.searchIcon}>🔍</Text>
-          <Text style={styles.searchPlaceholder}>Search charging stations...</Text>
+          <TextInput
+            style={styles.searchInput}
+            placeholder="Search charging stations or cities..."
+            placeholderTextColor={colors.textSecondary}
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            onSubmitEditing={handleSearch}
+            returnKeyType="search"
+          />
+          {isSearching && <ActivityIndicator size="small" color={colors.accentGreen} style={{ marginLeft: 10 }} />}
         </View>
       </View>
 
@@ -132,63 +221,57 @@ export default function MapScreen() {
       <View style={styles.apiKeyBadge}>
         <View style={styles.apiDot} />
         <Text style={styles.apiKeyText} numberOfLines={1}>
-          API Key: {API_KEY.slice(0, 8)}... (Open Charge Map)
+          API: Open Charge Map
         </Text>
       </View>
 
-      {/* Mock Map Area */}
+      {/* Real Map Area */}
       <View style={styles.mapArea}>
-        <View style={styles.mapGrid}>
-          {/* Simulated dark map with grid lines */}
-          {Array.from({ length: 8 }).map((_, i) => (
-            <View key={`h-${i}`} style={[styles.gridLine, { top: i * (height / 8) }]} />
+        <MapView
+          style={styles.map}
+          customMapStyle={mapDarkStyle}
+          showsUserLocation={true}
+          showsMyLocationButton={true}
+          initialRegion={initialRegion}
+          region={userLocation ? {
+            latitude: userLocation.lat,
+            longitude: userLocation.lng,
+            latitudeDelta: 0.1,
+            longitudeDelta: 0.1,
+          } : undefined}
+          onPress={() => setSelectedStation(null)} // Deselect station when tapping empty map
+        >
+          {!isLoading && stationList.map((station) => (
+            <Marker
+              key={station.id}
+              coordinate={{ latitude: station.lat, longitude: station.lng }}
+              onPress={(e: any) => {
+                if (e && e.stopPropagation) e.stopPropagation();
+                setSelectedStation(station);
+              }}
+            >
+              <View style={[
+                styles.markerDot,
+                { backgroundColor: station.status === 'Available' ? colors.accentGreen : colors.accentOrange },
+                selectedStation?.id === station.id && styles.markerDotSelected,
+              ]}>
+                <Text style={styles.markerIcon}>⚡</Text>
+              </View>
+            </Marker>
           ))}
-          {Array.from({ length: 6 }).map((_, i) => (
-            <View key={`v-${i}`} style={[styles.gridLineV, { left: i * (width / 6) }]} />
-          ))}
-        </View>
+        </MapView>
 
-        {isLoading ? (
+        {isLoading && (
           <View style={styles.loadingContainer}>
             <ActivityIndicator size="large" color={colors.accentGreen} />
-            <Text style={styles.loadingText}>Fetching stations from Open Charge Map...</Text>
+            <Text style={styles.loadingText}>Locating & Fetching stations...</Text>
           </View>
-        ) : (
-          /* Station Markers */
-          stationList.map((station, index) => {
-            const pos = getSimulatedPosition(station.lat, station.lng, index);
-            const isSelected = selectedStation?.id === station.id;
-            const markerColor = station.status === 'Available' ? colors.accentGreen : colors.accentOrange;
-
-            return (
-              <Pressable
-                key={station.id}
-                onPress={() => setSelectedStation(station)}
-                style={[styles.marker, { top: pos.top as any, left: pos.left as any }]}
-              >
-                <View style={[
-                  styles.markerDot,
-                  { backgroundColor: markerColor },
-                  isSelected && styles.markerDotSelected,
-                ]}>
-                  <Text style={styles.markerIcon}>⚡</Text>
-                </View>
-                {isSelected && (
-                  <View style={styles.markerLabel}>
-                    <Text style={styles.markerLabelText} numberOfLines={1}>
-                      {station.name.split('—')[0]}
-                    </Text>
-                  </View>
-                )}
-              </Pressable>
-            );
-          })
         )}
 
         {/* Map label */}
         <View style={styles.mapLabel}>
           <Text style={styles.mapLabelText}>
-            📍 Pune, Maharashtra {apiError ? '(Dummy Data Loaded)' : ''}
+            📍 {locationName} {apiError ? '(Fallback Data)' : ''}
           </Text>
         </View>
       </View>
@@ -200,7 +283,7 @@ export default function MapScreen() {
           <View style={styles.sheetContent}>
             <View style={styles.sheetHeader}>
               <View style={styles.sheetHeaderLeft}>
-                <Text style={styles.sheetName} numberOfLines={1}>{selectedStation.name}</Text>
+                <Text style={styles.sheetName} numberOfLines={1}>{selectedStation.name.split('—')[0]}</Text>
                 <Text style={styles.sheetAddress} numberOfLines={1}>{selectedStation.address}</Text>
               </View>
               <View style={styles.ratingBadge}>
@@ -272,11 +355,13 @@ const styles = StyleSheet.create({
     fontSize: 16,
     marginRight: 10,
   },
-  searchPlaceholder: {
+  searchInput: {
+    flex: 1,
     fontFamily: fonts.dmSans.regular,
     fontSize: 14,
-    color: colors.textSecondary,
-  },
+    color: colors.textPrimary,
+    outlineWidth: 0, // For web to remove focus ring
+  } as any,
   apiKeyBadge: {
     position: 'absolute',
     top: 135,
@@ -308,25 +393,19 @@ const styles = StyleSheet.create({
     backgroundColor: '#000000',
     position: 'relative',
   },
-  mapGrid: {
-    ...StyleSheet.absoluteFill,
-  },
-  gridLine: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    height: 1,
-    backgroundColor: colors.border + '20',
-  },
-  gridLineV: {
+  map: {
     position: 'absolute',
     top: 0,
+    left: 0,
+    right: 0,
     bottom: 0,
-    width: 1,
-    backgroundColor: colors.border + '20',
   },
   loadingContainer: {
-    ...StyleSheet.absoluteFill,
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
     justifyContent: 'center',
     alignItems: 'center',
     backgroundColor: '#000000B0',
@@ -337,10 +416,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: colors.textSecondary,
     marginTop: 10,
-  },
-  marker: {
-    position: 'absolute',
-    alignItems: 'center',
   },
   markerDot: {
     width: 36,
@@ -363,19 +438,6 @@ const styles = StyleSheet.create({
   },
   markerIcon: {
     fontSize: 16,
-  },
-  markerLabel: {
-    backgroundColor: colors.cardSurface,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 8,
-    marginTop: 4,
-    maxWidth: 120,
-  },
-  markerLabelText: {
-    fontFamily: fonts.dmSans.medium,
-    fontSize: 10,
-    color: colors.textPrimary,
   },
   mapLabel: {
     position: 'absolute',
