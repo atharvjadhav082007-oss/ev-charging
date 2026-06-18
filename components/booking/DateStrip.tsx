@@ -6,13 +6,14 @@ import { fonts } from '../../constants/fonts';
 interface DateStripProps {
   selectedDate: string;
   onSelectDate: (date: string) => void;
+  daysCount?: number;
 }
 
-const getDates = () => {
+const getDates = (daysCount: number = 7) => {
   const dates = [];
   const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < daysCount; i++) {
     const date = new Date();
     date.setDate(date.getDate() + i);
     dates.push({
@@ -26,8 +27,8 @@ const getDates = () => {
   return dates;
 };
 
-export default function DateStrip({ selectedDate, onSelectDate }: DateStripProps) {
-  const dates = getDates();
+export default function DateStrip({ selectedDate, onSelectDate, daysCount = 7 }: DateStripProps) {
+  const dates = getDates(daysCount);
   const flatListRef = useRef<FlatList>(null);
 
   useEffect(() => {

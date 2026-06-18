@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, ScrollView, Pressable, Alert } from 'react-nati
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path, Defs, LinearGradient as SvgLinearGradient, Stop } from 'react-native-svg';
+import { Zap, Clock, IndianRupee, Battery } from 'lucide-react-native';
 import { colors } from '../../constants/colors';
 import { fonts } from '../../constants/fonts';
 import { activeSession as sessionData, stations, chargingCurveData } from '../../data/dummyData';
@@ -59,10 +60,10 @@ export default function SessionScreen() {
   };
 
   const metrics = [
-    { icon: '⚡', value: `${data.powerKw}`, unit: 'kW', label: 'Power' },
-    { icon: '⏱', value: `${data.estimatedMinRemaining}`, unit: 'min', label: 'Remaining' },
-    { icon: '₹', value: `${data.costAccrued}`, unit: '', label: 'Cost' },
-    { icon: '🔋', value: `${data.kwhDelivered}`, unit: 'kWh', label: 'Delivered' },
+    { icon: <Zap size={20} color={colors.accentGreen} />, value: `${data.powerKw}`, unit: 'kW', label: 'Power' },
+    { icon: <Clock size={20} color={colors.accentOrange} />, value: `${data.estimatedMinRemaining}`, unit: 'min', label: 'Remaining' },
+    { icon: <IndianRupee size={20} color={colors.blue} />, value: `${data.costAccrued}`, unit: '', label: 'Cost' },
+    { icon: <Battery size={20} color={colors.textPrimary} />, value: `${data.kwhDelivered}`, unit: 'kWh', label: 'Delivered' },
   ];
 
   return (
@@ -91,7 +92,9 @@ export default function SessionScreen() {
         <View style={styles.metricsGrid}>
           {metrics.map((metric, index) => (
             <View key={index} style={styles.metricCard}>
-              <Text style={styles.metricIcon}>{metric.icon}</Text>
+              <View style={styles.metricIconBox}>
+                {metric.icon}
+              </View>
               <View style={styles.metricValueRow}>
                 <Text style={styles.metricValue}>{metric.value}</Text>
                 {metric.unit ? (

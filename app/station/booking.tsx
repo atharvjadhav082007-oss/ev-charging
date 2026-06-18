@@ -9,13 +9,27 @@ import { useBookingStore } from '../../store/useBookingStore';
 import DateStrip from '../../components/booking/DateStrip';
 import TimeSlotGrid from '../../components/booking/TimeSlotGrid';
 import BookingSummary from '../../components/booking/BookingSummary';
+import { Zap } from 'lucide-react-native';
+import { createBooking } from '../../firebase/bookings';
+import { useAuthStore } from '../../store/useAuthStore';
+import { Alert } from 'react-native';
 
 export default function BookingScreen() {
   const router = useRouter();
-  const { stationId } = useLocalSearchParams<{ stationId: string }>();
+  const user = useAuthStore(s => s.user);
+  const firebaseUid = useAuthStore(s => s.firebaseUid);
+  const { stationId, isExternal, externalName } = useLocalSearchParams<{ stationId: string, isExternal: string, externalName: string }>();
   const addBooking = useBookingStore(s => s.addBooking);
 
-  const station = stations.find(s => s.id === stationId) || stations[0];
+  const baseStation = stations.find(s => s.id === stationId) || stations[0];
+  const station = isExternal === 'true' 
+    ? { 
+        ...baseStation, 
+        id: externalName ? `ext-${externalName.replace(/\s+/g, '-').toLowerCase()}` : `ext-${stationId}`, 
+        name: externalName || baseStation.name, 
+        network: 'Public Network' 
+      }
+    : baseStation;
 
   const [step, setStep] = useState(0);
   const [selectedDate, setSelectedDate] = useState('');
@@ -30,8 +44,9 @@ export default function BookingScreen() {
   }));
 
   const selectedConnectorData = station.connectors.find(c => c.type === selectedConnector);
-  const estimatedKwh = selectedConnectorData ? Math.round(selectedConnectorData.powerKw * 1) : 50;
+  const estimatedKwh = selectedConnectorData ? Math.round(selectedConnectorData.powerKw * 0.5) : 25; // 30 min = 0.5 hours
   const estimatedCost = estimatedKwh * station.pricePerKwh;
+  const advanceAmount = 50; // Fixed advance amount
 
   const formatDate = (dateStr: string) => {
     if (!dateStr) return '';
@@ -49,14 +64,13 @@ export default function BookingScreen() {
     return false;
   };
 
-  const handleNext = () => {
+  const handleNext = async () => {
     if (step < 2) {
       setStep(step + 1);
     } else {
-      // Confirm booking
-      const newBooking = {
-        id: `bk-${Date.now()}`,
-        userId: 'user-1',
+      // Confirm booking and send to Firebase
+      const bookingData = {
+        userId: firebaseUid || 'anonymous',
         stationId: station.id,
         stationName: station.name,
         network: station.network,
@@ -66,21 +80,32 @@ export default function BookingScreen() {
         powerKw: selectedConnectorData?.powerKw || 50,
         kwhUsed: 0,
         estimatedKwh,
-        cost: estimatedCost,
+        cost: advanceAmount,
         status: 'Upcoming' as const,
       };
-      addBooking(newBooking);
-      router.push({
-        pathname: '/station/success',
-        params: {
-          stationName: station.name,
-          date: formatDate(selectedDate),
-          time: selectedTime,
-          connector: selectedConnector,
-          cost: String(estimatedCost),
-          bookingId: newBooking.id,
-        },
-      });
+      
+      try {
+        const newBookingId = await createBooking(bookingData);
+        // Note: Firebase onSnapshot will automatically catch this and update global state
+
+        router.push({
+          pathname: '/station/success',
+          params: {
+            stationName: station.name,
+            date: formatDate(selectedDate),
+            time: selectedTime,
+            connector: selectedConnector,
+            cost: String(advanceAmount),
+            bookingId: newBookingId,
+          },
+        });
+      } catch (error: any) {
+        console.error('Failed to create booking', error);
+        Alert.alert(
+          "Database Error", 
+          "Failed to save booking to Firebase. This is usually because your Firestore Security Rules are set to deny reads/writes.\n\nPlease go to Firebase Console -> Firestore Database -> Rules, and set them to:\nallow read, write: if true;"
+        );
+      }
     }
   };
 
@@ -126,7 +151,7 @@ export default function BookingScreen() {
           <View>
             <Text style={styles.sectionTitle}>Select Date</Text>
             <Text style={styles.sectionSubtitle}>Choose your preferred charging date</Text>
-            <DateStrip selectedDate={selectedDate} onSelectDate={setSelectedDate} />
+            <DateStrip selectedDate={selectedDate} onSelectDate={setSelectedDate} daysCount={isExternal === 'true' ? 2 : 7} />
           </View>
         )}
 
@@ -151,7 +176,12 @@ export default function BookingScreen() {
                 <Text style={styles.legendText}>Selected</Text>
               </View>
             </View>
-            <TimeSlotGrid selectedTime={selectedTime} onSelectTime={setSelectedTime} />
+            <TimeSlotGrid 
+              selectedTime={selectedTime} 
+              onSelectTime={setSelectedTime} 
+              stationId={station.id}
+              date={formatDate(selectedDate)}
+            />
           </View>
         )}
 
@@ -176,13 +206,16 @@ export default function BookingScreen() {
                         {opt.label}
                       </Text>
                     </View>
-                    <Text style={styles.connectorPower}>⚡ {opt.powerKw}kW</Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                      <Zap size={14} color={colors.textSecondary} style={{ marginRight: 2 }} />
+                      <Text style={styles.connectorPower}>{opt.powerKw}kW</Text>
+                    </View>
                   </Pressable>
                 );
               })}
             </View>
 
-            {selectedConnector && (
+            {!!selectedConnector && (
               <>
                 <View style={{ height: 20 }} />
                 <BookingSummary
@@ -190,10 +223,15 @@ export default function BookingScreen() {
                   date={formatDate(selectedDate)}
                   time={selectedTime}
                   connector={selectedConnector}
-                  duration="1 hr"
+                  duration="30 min"
                   estimatedKwh={estimatedKwh}
                   estimatedCost={estimatedCost}
                 />
+                
+                <View style={styles.advanceBox}>
+                  <Text style={styles.advanceText}>Advance Amount to Reserve</Text>
+                  <Text style={styles.advanceValue}>₹{advanceAmount}</Text>
+                </View>
 
                 {/* Payment Method */}
                 <Text style={[styles.sectionTitle, { marginTop: 20 }]}>Payment Method</Text>
@@ -234,7 +272,7 @@ export default function BookingScreen() {
           ]}
         >
           <Text style={styles.nextBtnText}>
-            {step === 2 ? `Pay ₹${estimatedCost} & Confirm` : 'Continue →'}
+            {step === 2 ? `Pay Advance ₹${advanceAmount} & Confirm` : 'Continue →'}
           </Text>
         </Pressable>
       </View>
@@ -280,8 +318,11 @@ const styles = StyleSheet.create({
     height: 32,
     borderRadius: 16,
     backgroundColor: colors.cardAlt,
-    borderWidth: 2,
-    borderColor: colors.border,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 4,
+    elevation: 2,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 6,
@@ -292,7 +333,11 @@ const styles = StyleSheet.create({
   },
   stepDotCompleted: {
     backgroundColor: colors.accentGreen,
-    borderColor: colors.accentGreen,
+    shadowColor: colors.accentGreen,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 4,
+    elevation: 3,
   },
   stepNum: {
     fontFamily: fonts.jetBrains.bold,
@@ -375,12 +420,18 @@ const styles = StyleSheet.create({
     backgroundColor: colors.cardAlt,
     borderRadius: 14,
     padding: 16,
-    borderWidth: 1.5,
-    borderColor: colors.border,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 6,
+    elevation: 1,
+    marginBottom: 4,
   },
   connectorCardSelected: {
-    borderColor: colors.accentGreen,
     backgroundColor: colors.accentGreen + '08',
+    borderColor: colors.accentGreen,
+    borderWidth: 1.5,
+    elevation: 0,
   },
   connectorLeft: {
     flexDirection: 'row',
@@ -418,6 +469,26 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: colors.textSecondary,
   },
+  advanceBox: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    backgroundColor: colors.accentGreen + '15',
+    padding: 16,
+    borderRadius: 12,
+    marginTop: 16,
+    marginBottom: 8,
+  },
+  advanceText: {
+    fontFamily: fonts.dmSans.medium,
+    fontSize: 14,
+    color: colors.textPrimary,
+  },
+  advanceValue: {
+    fontFamily: fonts.jetBrains.bold,
+    fontSize: 18,
+    color: colors.accentGreen,
+  },
   paymentRow: {
     flexDirection: 'row',
     gap: 10,
@@ -428,13 +499,18 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     borderRadius: 12,
     backgroundColor: colors.cardAlt,
-    borderWidth: 1,
-    borderColor: colors.border,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 4,
+    elevation: 1,
     alignItems: 'center',
   },
   paymentPillSelected: {
     backgroundColor: colors.accentGreen + '15',
     borderColor: colors.accentGreen,
+    borderWidth: 1,
+    elevation: 0,
   },
   paymentText: {
     fontFamily: fonts.dmSans.medium,

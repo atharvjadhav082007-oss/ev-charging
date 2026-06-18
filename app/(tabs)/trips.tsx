@@ -1,31 +1,58 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, Pressable, FlatList } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Pressable, FlatList, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors } from '../../constants/colors';
 import { fonts } from '../../constants/fonts';
-import { bookings, stations, bookmarkedStationIds } from '../../data/dummyData';
+import { stations } from '../../data/dummyData';
 import { useBookingStore } from '../../store/useBookingStore';
-import StationCard from '../../components/ui/StationCard';
+import { useAuthStore } from '../../store/useAuthStore';
+import { cancelBooking } from '../../firebase/bookings';
+import { Zap, Calendar, Clock, PlugZap, BatteryCharging, IndianRupee, BarChart3, XCircle } from 'lucide-react-native';
 
 export default function TripsScreen() {
-  const [activeTab, setActiveTab] = useState<'Upcoming' | 'Past' | 'Bookmarks'>('Upcoming');
-  const bookmarkedIds = useBookingStore(s => s.bookmarkedIds);
+  const [activeTab, setActiveTab] = useState<'Upcoming' | 'Past'>('Upcoming');
+  const globalBookings = useBookingStore(s => s.bookings);
+  const user = useAuthStore(s => s.user);
+  const firebaseUid = useAuthStore(s => s.firebaseUid);
 
-  const upcomingBookings = bookings.filter(b => b.status === 'Upcoming');
-  const pastBookings = bookings.filter(b => b.status === 'Completed');
-  const bookmarkedStations = stations.filter(s => bookmarkedIds.includes(s.id));
+  // Filter global bookings to only show the logged-in user's bookings (or anonymous if not logged in)
+  const currentUserId = firebaseUid || 'anonymous';
+  const myBookings = globalBookings.filter(b => b.userId === currentUserId);
 
-  const tabs: Array<'Upcoming' | 'Past' | 'Bookmarks'> = ['Upcoming', 'Past', 'Bookmarks'];
+  const upcomingBookings = myBookings.filter(b => b.status === 'Upcoming');
+  const pastBookings = myBookings.filter(b => b.status === 'Completed' || b.status === 'Cancelled');
 
-  const renderBookingCard = (booking: typeof bookings[0]) => {
-    const isPast = booking.status === 'Completed';
-    const statusColor = isPast ? colors.accentGreen : colors.blue;
+  const tabs: Array<'Upcoming' | 'Past'> = ['Upcoming', 'Past'];
+
+  const handleCancel = (bookingId: string) => {
+    Alert.alert(
+      "Cancel Booking",
+      "Are you sure you want to cancel this booking? Your refund will be credited in 3 working days.",
+      [
+        { text: "No", style: "cancel" },
+        { 
+          text: "Yes, Cancel", 
+          style: "destructive",
+          onPress: async () => {
+            const success = await cancelBooking(bookingId);
+            if (!success) {
+              Alert.alert("Error", "Could not cancel booking at this time.");
+            }
+          }
+        }
+      ]
+    );
+  };
+
+  const renderBookingCard = (booking: any) => {
+    const isPast = booking.status === 'Completed' || booking.status === 'Cancelled';
+    const statusColor = booking.status === 'Cancelled' ? colors.error : (isPast ? colors.accentGreen : colors.blue);
 
     return (
       <View key={booking.id} style={styles.bookingCard}>
         <View style={styles.cardHeader}>
           <View style={styles.networkDot}>
-            <Text style={{ fontSize: 16 }}>⚡</Text>
+            <Zap size={20} color={statusColor} />
           </View>
           <View style={styles.cardHeaderText}>
             <Text style={styles.stationName}>{booking.stationName}</Text>
@@ -38,29 +65,54 @@ export default function TripsScreen() {
 
         <View style={styles.cardDetails}>
           <View style={styles.detailRow}>
-            <Text style={styles.detailLabel}>📅 Date</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <Calendar size={14} color={colors.textSecondary} style={{ marginRight: 6 }} />
+              <Text style={styles.detailLabel}>Date</Text>
+            </View>
             <Text style={styles.detailValue}>{booking.date}</Text>
           </View>
           <View style={styles.detailRow}>
-            <Text style={styles.detailLabel}>🕐 Time</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <Clock size={14} color={colors.textSecondary} style={{ marginRight: 6 }} />
+              <Text style={styles.detailLabel}>Time</Text>
+            </View>
             <Text style={styles.detailValue}>{booking.timeSlot}</Text>
           </View>
           <View style={styles.detailRow}>
-            <Text style={styles.detailLabel}>🔌 Connector</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <PlugZap size={14} color={colors.textSecondary} style={{ marginRight: 6 }} />
+              <Text style={styles.detailLabel}>Connector</Text>
+            </View>
             <Text style={styles.detailValue}>{booking.connector} · {booking.powerKw}kW</Text>
           </View>
           <View style={styles.divider} />
           <View style={styles.detailRow}>
-            <Text style={styles.detailLabel}>⚡ Energy</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <BatteryCharging size={14} color={colors.textSecondary} style={{ marginRight: 6 }} />
+              <Text style={styles.detailLabel}>Energy</Text>
+            </View>
             <Text style={styles.kwhValue}>
               {isPast ? `${booking.kwhUsed} kWh` : `~${booking.estimatedKwh} kWh`}
             </Text>
           </View>
           <View style={styles.detailRow}>
-            <Text style={styles.detailLabel}>💰 Cost</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <IndianRupee size={14} color={colors.textSecondary} style={{ marginRight: 6 }} />
+              <Text style={styles.detailLabel}>Cost</Text>
+            </View>
             <Text style={styles.costValue}>₹{booking.cost}</Text>
           </View>
         </View>
+
+        {!isPast && (
+          <Pressable 
+            style={styles.cancelButton}
+            onPress={() => handleCancel(booking.id)}
+          >
+            <XCircle size={16} color={colors.error} style={{ marginRight: 8 }} />
+            <Text style={styles.cancelButtonText}>Cancel Booking</Text>
+          </Pressable>
+        )}
       </View>
     );
   };
@@ -90,7 +142,7 @@ export default function TripsScreen() {
             upcomingBookings.map(renderBookingCard)
           ) : (
             <View style={styles.emptyState}>
-              <Text style={styles.emptyEmoji}>📅</Text>
+              <Calendar size={48} color={colors.textSecondary} style={{ marginBottom: 16 }} />
               <Text style={styles.emptyTitle}>No Upcoming Bookings</Text>
               <Text style={styles.emptySubtitle}>Book a charging slot to get started</Text>
             </View>
@@ -102,28 +154,9 @@ export default function TripsScreen() {
             pastBookings.map(renderBookingCard)
           ) : (
             <View style={styles.emptyState}>
-              <Text style={styles.emptyEmoji}>📊</Text>
+              <BarChart3 size={48} color={colors.textSecondary} style={{ marginBottom: 16 }} />
               <Text style={styles.emptyTitle}>No Past Sessions</Text>
               <Text style={styles.emptySubtitle}>Your charging history will appear here</Text>
-            </View>
-          )
-        )}
-
-        {activeTab === 'Bookmarks' && (
-          bookmarkedStations.length > 0 ? (
-            bookmarkedStations.map(station => (
-              <StationCard key={station.id} station={station} compact />
-            ))
-          ) : (
-            <View style={styles.emptyState}>
-              <Text style={styles.emptyEmoji}>🔖</Text>
-              <Text style={styles.emptyTitle}>No Bookmarks Yet</Text>
-              <Text style={styles.emptySubtitle}>Save your favorite stations for quick access</Text>
-              <View style={styles.emptyIllustration}>
-                <View style={styles.emptyCard1} />
-                <View style={styles.emptyCard2} />
-                <View style={styles.emptyCard3} />
-              </View>
             </View>
           )
         )}
@@ -261,8 +294,7 @@ const styles = StyleSheet.create({
     paddingTop: 60,
   },
   emptyEmoji: {
-    fontSize: 48,
-    marginBottom: 16,
+    // Replaced with vector icon
   },
   emptyTitle: {
     fontFamily: fonts.sora.semiBold,
@@ -276,31 +308,18 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     textAlign: 'center',
   },
-  emptyIllustration: {
-    marginTop: 30,
+  cancelButton: {
+    marginTop: 14,
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
   },
-  emptyCard1: {
-    width: 200,
-    height: 60,
-    backgroundColor: colors.cardAlt,
-    borderRadius: 12,
-    opacity: 0.3,
-    marginBottom: 8,
-  },
-  emptyCard2: {
-    width: 180,
-    height: 60,
-    backgroundColor: colors.cardAlt,
-    borderRadius: 12,
-    opacity: 0.2,
-    marginBottom: 8,
-  },
-  emptyCard3: {
-    width: 160,
-    height: 60,
-    backgroundColor: colors.cardAlt,
-    borderRadius: 12,
-    opacity: 0.1,
+  cancelButtonText: {
+    fontFamily: fonts.dmSans.medium,
+    fontSize: 14,
+    color: colors.error,
   },
 });

@@ -90,19 +90,26 @@ export interface VehicleBrand {
   models: VehicleModel[];
 }
 
+export interface Vehicle {
+  id: string;
+  type: string;
+  brand: string;
+  model: string;
+  rto: string;
+  batteryKwh: number;
+}
+
 export interface UserProfile {
   name: string;
   email: string;
   phone: string;
   verified: boolean;
   initials: string;
-  vehicle: {
-    type: string;
-    brand: string;
-    model: string;
-    rto: string;
-    batteryKwh: number;
-  };
+  authProvider?: 'google' | 'phone';
+  photoURL?: string | null;
+  onboardingComplete?: boolean;
+  vehicles: Vehicle[];
+  activeVehicleId?: string;
   stats: {
     sessions: number;
     kwhTotal: number;
@@ -396,11 +403,10 @@ export const activeSession: ActiveSession = {
 // ─── VEHICLE DATA ────────────────────────────────────────────
 
 export const vehicleTypes = [
-  { id: 'two-wheeler', label: 'Two Wheeler', emoji: '🛵' },
-  { id: 'three-wheeler', label: 'Three Wheeler', emoji: '🛺' },
-  { id: 'four-wheeler', label: 'Four Wheeler', emoji: '🚗' },
-  { id: 'bus', label: 'Bus', emoji: '🚌' },
-  { id: 'truck', label: 'Truck/HCV', emoji: '🚛' },
+  { id: 'bike', label: 'Bike', emoji: '🏍️' },
+  { id: 'scooty', label: 'Scooty', emoji: '🛵' },
+  { id: 'car', label: 'Car', emoji: '🚗' },
+  { id: 'e-rickshaw', label: 'E-Rickshaw', emoji: '🛺' },
 ];
 
 export const vehicleBrands: VehicleBrand[] = [
@@ -626,13 +632,17 @@ export const userProfile: UserProfile = {
   phone: '+91 98765 43210',
   verified: true,
   initials: 'RS',
-  vehicle: {
-    type: 'Four Wheeler',
-    brand: 'Tata',
-    model: 'Nexon EV Max',
-    rto: 'MH12AB1234',
-    batteryKwh: 40.5,
-  },
+  vehicles: [
+    {
+      id: 'veh-1',
+      type: 'Car',
+      brand: 'Tata',
+      model: 'Nexon EV Max',
+      rto: 'MH12AB1234',
+      batteryKwh: 40.5,
+    }
+  ],
+  activeVehicleId: 'veh-1',
   stats: {
     sessions: 12,
     kwhTotal: 178,

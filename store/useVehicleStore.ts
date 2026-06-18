@@ -1,34 +1,38 @@
 import { create } from 'zustand';
-
-interface Vehicle {
-  type: string;
-  brand: string;
-  model: string;
-  rto: string;
-  batteryKwh: number;
-}
+import { Vehicle } from '../data/dummyData';
 
 interface VehicleState {
-  vehicle: Vehicle | null;
+  activeVehicleId: string | null;
   vehicles: Vehicle[];
   selectedType: string;
   selectedBrand: string;
-  setVehicle: (vehicle: Vehicle) => void;
+  setVehicles: (vehicles: Vehicle[]) => void;
+  setActiveVehicleId: (id: string) => void;
   addVehicle: (vehicle: Vehicle) => void;
+  removeVehicle: (id: string) => void;
   setSelectedType: (type: string) => void;
   setSelectedBrand: (brand: string) => void;
+
 }
 
 export const useVehicleStore = create<VehicleState>((set) => ({
-  vehicle: null,
+  activeVehicleId: null,
   vehicles: [],
   selectedType: '',
   selectedBrand: '',
-  setVehicle: (vehicle: Vehicle) => set({ vehicle }),
+  setVehicles: (vehicles: Vehicle[]) => set({ vehicles }),
+  setActiveVehicleId: (id: string) => set({ activeVehicleId: id }),
   addVehicle: (vehicle: Vehicle) => set((state) => ({
     vehicles: [...state.vehicles, vehicle],
-    vehicle,
+    activeVehicleId: vehicle.id,
   })),
+  removeVehicle: (id: string) => set((state) => {
+    const newVehicles = state.vehicles.filter(v => v.id !== id);
+    return {
+      vehicles: newVehicles,
+      activeVehicleId: state.activeVehicleId === id && newVehicles.length > 0 ? newVehicles[0].id : state.activeVehicleId
+    };
+  }),
   setSelectedType: (type: string) => set({ selectedType: type }),
   setSelectedBrand: (brand: string) => set({ selectedBrand: brand }),
 }));

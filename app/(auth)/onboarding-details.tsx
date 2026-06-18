@@ -6,9 +6,11 @@ import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors } from '../../constants/colors';
 import { fonts } from '../../constants/fonts';
-import { vehicleBrands, brandChips } from '../../data/dummyData';
+import { UserProfile } from '../../data/dummyData';
+import { vehicleDatabase } from '../../data/vehicleDatabase';
 import { useVehicleStore } from '../../store/useVehicleStore';
 import { useAuthStore } from '../../store/useAuthStore';
+import Dropdown from '../../components/ui/Dropdown';
 
 export default function OnboardingDetailsScreen() {
   const router = useRouter();
@@ -16,15 +18,34 @@ export default function OnboardingDetailsScreen() {
   const addVehicle = useVehicleStore(s => s.addVehicle);
   const login = useAuthStore(s => s.login);
   const phoneNumber = useAuthStore(s => s.phoneNumber);
+  const storeUser = useAuthStore(s => s.user);
+  const authProvider = useAuthStore(s => s.authProvider);
+  const saveProfile = useAuthStore(s => s.saveProfile);
 
+  // Pre-populate name/email from Google profile if available
+  const [name, setName] = useState(storeUser?.name || '');
+  const [email, setEmail] = useState(storeUser?.email || '');
+  const [emailError, setEmailError] = useState('');
   const [selectedBrand, setSelectedBrand] = useState('');
   const [selectedModel, setSelectedModel] = useState('');
   const [selectedBattery, setSelectedBattery] = useState(0);
   const [rto, setRto] = useState('');
   const [rtoError, setRtoError] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
 
-  const brandData = vehicleBrands.find(b => b.name === selectedBrand);
-  const models = brandData?.models || [];
+  const typeData = vehicleDatabase[selectedType || 'Car'] || {};
+  const brands = Object.keys(typeData);
+  const models = selectedBrand && typeData[selectedBrand] ? typeData[selectedBrand] : [];
+
+  const validateEmail = (text: string) => {
+    setEmail(text);
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (text.trim().length > 0 && !emailRegex.test(text.trim())) {
+      setEmailError('Invalid email format');
+    } else {
+      setEmailError('');
+    }
+  };
 
   const validateRto = (text: string) => {
     const formatted = text.toUpperCase();
@@ -42,18 +63,49 @@ export default function OnboardingDetailsScreen() {
     }
   };
 
-  const isValid = selectedBrand && selectedModel && rto.length >= 9 && !rtoError;
+  const isValid = name.trim().length > 0 && email.trim().length > 0 && !emailError && selectedBrand && selectedModel && rto.length >= 9 && !rtoError;
 
-  const handleSave = () => {
-    addVehicle({
-      type: selectedType || 'Four Wheeler',
-      brand: selectedBrand,
-      model: selectedModel,
-      rto,
-      batteryKwh: selectedBattery,
-    });
-    login(phoneNumber || '+91 98765 43210');
-    router.replace('/(tabs)');
+  const handleSave = async () => {
+    if (!isValid || isSaving) return;
+    setIsSaving(true);
+    try {
+      const initials = name.trim().split(/\s+/).map(n => n[0]).join('').toUpperCase().slice(0, 2);
+      const vehicleId = `veh-${Date.now()}`;
+      const profile: UserProfile = {
+        name: name.trim(),
+        email: email.trim().toLowerCase(),
+        phone: phoneNumber || '+91 98765 43210',
+        verified: true,
+        initials: initials || 'U',
+        authProvider: authProvider as 'google' | 'phone' || 'phone',
+        photoURL: storeUser?.photoURL || null,
+        onboardingComplete: true,
+        vehicles: [{
+          id: vehicleId,
+          type: selectedType || 'Car',
+          brand: selectedBrand,
+          model: selectedModel,
+          rto,
+          batteryKwh: selectedBattery,
+        }],
+        activeVehicleId: vehicleId,
+        stats: {
+          sessions: 0,
+          kwhTotal: 0,
+          savings: 0,
+        }
+      };
+      
+      await saveProfile(profile);
+      addVehicle(profile.vehicles[0]);
+      login(profile.phone, useAuthStore.getState().firebaseUid, profile.authProvider);
+      router.replace('/(tabs)');
+    } catch (error: any) {
+      console.error(error);
+      Alert.alert('Error', error.message || 'Failed to save profile. Please check your internet connection.');
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
@@ -68,70 +120,51 @@ export default function OnboardingDetailsScreen() {
         <Text style={styles.title}>Vehicle Details</Text>
         <Text style={styles.subtitle}>Select your brand and model</Text>
 
-        {/* Brand Chips */}
-        <Text style={styles.sectionLabel}>Brand</Text>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll}>
-          <View style={styles.chipRow}>
-            {brandChips.map((brand) => {
-              const isSelected = selectedBrand === brand;
-              return (
-                <Pressable
-                  key={brand}
-                  onPress={() => {
-                    setSelectedBrand(brand);
-                    setSelectedModel('');
-                  }}
-                  style={[styles.chip, isSelected && styles.chipSelected]}
-                >
-                  <Text style={[styles.chipText, isSelected && styles.chipTextSelected]}>
-                    {brand}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        </ScrollView>
+        {/* Personal Details */}
+        <Text style={styles.sectionLabel}>Personal Info</Text>
+        <TextInput
+          style={styles.textInput}
+          placeholder="Full Name"
+          placeholderTextColor={colors.textSecondary + '60'}
+          value={name}
+          onChangeText={setName}
+        />
+        <TextInput
+          style={[styles.textInput, emailError ? styles.rtoInputError : null]}
+          placeholder="Email Address"
+          placeholderTextColor={colors.textSecondary + '60'}
+          keyboardType="email-address"
+          autoCapitalize="none"
+          value={email}
+          onChangeText={validateEmail}
+        />
+        {emailError ? (
+          <Text style={[styles.errorText, { marginTop: -4, marginBottom: 12 }]}>{emailError}</Text>
+        ) : null}
 
-        {/* Models */}
-        {models.length > 0 && (
-          <>
-            <Text style={styles.sectionLabel}>Model</Text>
-            <View style={styles.modelList}>
-              {models.map((model) => {
-                const isSelected = selectedModel === model.name;
-                return (
-                  <Pressable
-                    key={model.name}
-                    onPress={() => {
-                      setSelectedModel(model.name);
-                      setSelectedBattery(model.batteryKwh);
-                    }}
-                    style={({ pressed }) => [
-                      styles.modelCard,
-                      isSelected && styles.modelCardSelected,
-                      pressed && styles.cardPressed,
-                    ]}
-                  >
-                    <View style={styles.modelInfo}>
-                      <Text style={[styles.modelName, isSelected && styles.modelNameSelected]}>
-                        {model.name}
-                      </Text>
-                      <View style={styles.batteryBadge}>
-                        <Text style={styles.batteryText}>🔋 {model.batteryKwh} kWh</Text>
-                      </View>
-                    </View>
-                    {isSelected && (
-                      <View style={styles.radioSelected}>
-                        <View style={styles.radioInner} />
-                      </View>
-                    )}
-                    {!isSelected && <View style={styles.radioEmpty} />}
-                  </Pressable>
-                );
-              })}
-            </View>
-          </>
-        )}
+        {/* Brand Dropdown */}
+        <Dropdown
+          label="Brand"
+          value={selectedBrand}
+          options={brands}
+          placeholder="Select Brand"
+          onSelect={(val) => {
+            setSelectedBrand(val);
+            setSelectedModel('');
+          }}
+        />
+
+        {/* Model Dropdown */}
+        <Dropdown
+          label="Model"
+          value={selectedModel}
+          options={models}
+          placeholder="Select Model"
+          onSelect={(val) => {
+            setSelectedModel(val);
+            setSelectedBattery(0);
+          }}
+        />
 
         {/* RTO Number */}
         <Text style={styles.sectionLabel}>Vehicle Registration No.</Text>
@@ -152,14 +185,16 @@ export default function OnboardingDetailsScreen() {
       <View style={styles.bottomBar}>
         <Pressable
           onPress={handleSave}
-          disabled={!isValid}
+          disabled={!isValid || isSaving}
           style={({ pressed }) => [
             styles.saveBtn,
-            !isValid && styles.saveBtnDisabled,
-            pressed && isValid ? styles.btnPressed : null,
+            (!isValid || isSaving) && styles.saveBtnDisabled,
+            pressed && isValid && !isSaving ? styles.btnPressed : null,
           ]}
         >
-          <Text style={styles.saveBtnText}>Save Vehicle & Enter App →</Text>
+          <Text style={styles.saveBtnText}>
+            {isSaving ? 'Saving...' : 'Save Vehicle & Enter App →'}
+          </Text>
         </Pressable>
       </View>
     </SafeAreaView>
@@ -350,5 +385,17 @@ const styles = StyleSheet.create({
     fontFamily: fonts.sora.bold,
     fontSize: 16,
     color: colors.bgPrimary,
+  },
+  textInput: {
+    backgroundColor: colors.cardAlt,
+    borderRadius: 14,
+    paddingHorizontal: 18,
+    paddingVertical: 16,
+    fontFamily: fonts.dmSans.medium,
+    fontSize: 16,
+    color: colors.textPrimary,
+    borderWidth: 1,
+    borderColor: colors.border,
+    marginBottom: 12,
   },
 });

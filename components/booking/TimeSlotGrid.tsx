@@ -3,16 +3,35 @@ import { View, Text, StyleSheet, FlatList, Pressable } from 'react-native';
 import { colors } from '../../constants/colors';
 import { fonts } from '../../constants/fonts';
 import { timeSlots } from '../../data/dummyData';
+import { useBookingStore } from '../../store/useBookingStore';
 
 interface TimeSlotGridProps {
   selectedTime: string;
   onSelectTime: (time: string) => void;
+  stationId?: string;
+  date?: string;
 }
 
-export default function TimeSlotGrid({ selectedTime, onSelectTime }: TimeSlotGridProps) {
+export default function TimeSlotGrid({ selectedTime, onSelectTime, stationId, date }: TimeSlotGridProps) {
+  const bookings = useBookingStore(s => s.bookings);
+
+  const occupiedSlots = React.useMemo(() => {
+    if (!stationId || !date) return [];
+    return bookings
+      .filter(b => b.stationId === stationId && b.date === date && b.status !== 'Cancelled')
+      .map(b => b.timeSlot);
+  }, [stationId, date, bookings]);
+
+  const processedSlots = React.useMemo(() => {
+    return timeSlots.map(slot => ({
+      ...slot,
+      available: !occupiedSlots.includes(slot.time)
+    }));
+  }, [occupiedSlots]);
+
   return (
     <FlatList
-      data={timeSlots}
+      data={processedSlots}
       numColumns={4}
       scrollEnabled={false}
       contentContainerStyle={styles.grid}

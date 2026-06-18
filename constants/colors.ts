@@ -1,13 +1,13 @@
 export const colors = {
-  bgPrimary: '#0A0E1A',
-  cardSurface: '#111827',
-  cardAlt: '#1A2035',
-  accentGreen: '#00FF88',
-  accentOrange: '#FF6B00',
-  textPrimary: '#FFFFFF',
-  textSecondary: '#94A3B8',
-  border: '#2D3748',
-  error: '#FF0000',
+  bgPrimary: '#F6F6F2', // Off-white cream background
+  cardSurface: '#FFFFFF', // Pure white cards
+  cardAlt: '#FFFFFF', // Secondary cards also white
+  accentGreen: '#00C853', // Vibrant green from screenshot
+  accentOrange: '#F59E0B', 
+  textPrimary: '#1F2937', // Near black
+  textSecondary: '#6B7280', // Gray text
+  border: '#E5E7EB', // Very subtle light gray border
+  error: '#EF4444',
   blue: '#3B82F6',
 } as const;
 

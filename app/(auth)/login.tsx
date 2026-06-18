@@ -1,11 +1,18 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { View, Text, StyleSheet, TextInput, Pressable, Animated, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, StyleSheet, TextInput, Pressable, Animated, KeyboardAvoidingView, Platform, Alert } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import * as WebBrowser from 'expo-web-browser';
+import * as Google from 'expo-auth-session/providers/google';
 import { colors } from '../../constants/colors';
 import { fonts } from '../../constants/fonts';
 import { useAuthStore } from '../../store/useAuthStore';
-import { sendOtp, initRecaptcha } from '../../firebase/auth';
+import { sendOtp, initRecaptcha, signInWithGoogleIdToken, signInWithGoogleWeb } from '../../firebase/auth';
+import { upsertUserProfile, getUserProfile } from '../../firebase/db';
+import { useVehicleStore } from '../../store/useVehicleStore';
+
+// Required for expo-auth-session to complete the OAuth redirect
+WebBrowser.maybeCompleteAuthSession();
 
 function FloatingIcon({ emoji, delay, x, y }: { emoji: string; delay: number; x: number; y: number }) {
   const translateY = useRef(new Animated.Value(0)).current;
@@ -29,17 +36,147 @@ function FloatingIcon({ emoji, delay, x, y }: { emoji: string; delay: number; x:
 export default function LoginScreen() {
   const [phone, setPhone] = useState('');
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState('');
   const router = useRouter();
   const setPhoneStore = useAuthStore(s => s.setPhone);
+  const login = useAuthStore(s => s.login);
+  const setUser = useAuthStore(s => s.setUser);
   const isValid = phone.length === 10;
 
   const setConfirmationResult = useAuthStore(s => s.setConfirmationResult);
+
+  // Google OAuth configuration
+  const [request, response, promptAsync] = Google.useIdTokenAuthRequest({
+    webClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || undefined,
+    iosClientId: process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID || process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || undefined,
+    androidClientId: process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID || process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || undefined,
+  });
+
+  // Handle Google OAuth response
+  useEffect(() => {
+    if (response?.type === 'success') {
+      handleGoogleSuccess(response);
+    } else if (response?.type === 'error') {
+      setGoogleLoading(false);
+      setError('Google sign-in failed. Please try again.');
+    } else if (response?.type === 'dismiss' || response?.type === 'cancel') {
+      // User cancelled — silently reset, no error toast
+      setGoogleLoading(false);
+    }
+  }, [response]);
 
   // Initialize invisible reCAPTCHA on mount (web only)
   useEffect(() => {
     initRecaptcha();
   }, []);
+
+  const handleGoogleSuccessWithUser = async (firebaseUser: any) => {
+    // Upsert user profile in Firestore
+    const displayName = firebaseUser.displayName || '';
+    const email = firebaseUser.email || '';
+    const photoURL = firebaseUser.photoURL || null;
+    const initials = displayName
+      .split(/\s+/)
+      .map((n: string) => n[0])
+      .join('')
+      .toUpperCase()
+      .slice(0, 2) || 'U';
+
+    await upsertUserProfile(firebaseUser.uid, {
+      name: displayName,
+      email,
+      phone: firebaseUser.phoneNumber || '',
+      photoURL,
+      authProvider: 'google',
+      verified: true,
+      initials,
+    });
+
+    // Check if user has completed onboarding
+    const existingProfile = await getUserProfile(firebaseUser.uid);
+
+    // Update local store
+    login(firebaseUser.phoneNumber || email, firebaseUser.uid, 'google');
+
+    if (existingProfile) {
+      setUser(existingProfile);
+    }
+
+    setGoogleLoading(false);
+
+    if (existingProfile?.onboardingComplete && existingProfile?.vehicles?.length > 0) {
+      // Existing user with completed onboarding → go to dashboard
+      const addVehicle = useVehicleStore.getState().addVehicle;
+      addVehicle(existingProfile.vehicles[0]);
+      router.replace('/(tabs)');
+    } else {
+      // New Google user → skip personal details (name/email from Google), go to vehicle selection
+      router.push('/(auth)/onboarding-vehicle');
+    }
+  };
+
+  const handleGoogleSuccess = async (response: any) => {
+    try {
+      setGoogleLoading(true);
+      setError('');
+
+      // Extract id_token from the response
+      const idToken = response.authentication?.idToken
+        || response.params?.id_token;
+
+      if (!idToken) {
+        setError('Failed to get Google credentials. Please try again.');
+        setGoogleLoading(false);
+        return;
+      }
+
+      // Sign into Firebase with the Google ID token
+      const firebaseUser = await signInWithGoogleIdToken(idToken);
+      await handleGoogleSuccessWithUser(firebaseUser);
+    } catch (err: any) {
+      setGoogleLoading(false);
+      const message = err?.message || 'Google sign-in failed. Please try again.';
+      setError(message);
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    setGoogleLoading(true);
+    setError('');
+
+    if (Platform.OS === 'web') {
+      try {
+        const firebaseUser = await signInWithGoogleWeb();
+        await handleGoogleSuccessWithUser(firebaseUser);
+      } catch (err: any) {
+        setGoogleLoading(false);
+        // If the popup was closed, exit silently
+        if (err?.code === 'auth/popup-closed-by-user') {
+          console.log('[Auth] Google popup closed by user');
+          return;
+        }
+        const message = err?.message || 'Google sign-in failed. Please try again.';
+        setError(message);
+      }
+      return;
+    }
+
+    if (!process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID) {
+      Alert.alert(
+        'Setup Required',
+        'Google Sign-In requires OAuth Client IDs to be configured. Please add EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID to your .env file.\n\nFor now, use Phone Number sign-in.',
+        [{ text: 'OK' }]
+      );
+      setGoogleLoading(false);
+      return;
+    }
+    try {
+      await promptAsync();
+    } catch (err) {
+      setGoogleLoading(false);
+    }
+  };
 
   const handleSendOtp = async () => {
     if (!isValid) return;
@@ -61,6 +198,8 @@ export default function LoginScreen() {
     }
   };
 
+  const isAnyLoading = loading || googleLoading;
+
   return (
     <SafeAreaView style={styles.container}>
       <FloatingIcon emoji="🚗" delay={0} x={30} y={80} />
@@ -78,11 +217,34 @@ export default function LoginScreen() {
       >
         <View style={styles.headerArea}>
           <Text style={styles.logo}>⚡ ChargeGo</Text>
-          <Text style={styles.welcome}>Welcome Back</Text>
-          <Text style={styles.subtitle}>Enter your phone number to continue</Text>
+          <Text style={styles.welcome}>Welcome</Text>
+          <Text style={styles.subtitle}>Sign in to book EV charging slots</Text>
         </View>
 
         <View style={styles.card}>
+          {/* Google Sign-In — Primary option */}
+          <Pressable
+            onPress={handleGoogleSignIn}
+            disabled={isAnyLoading}
+            style={({ pressed }) => [
+              styles.googleButton,
+              pressed && styles.buttonPressed,
+              isAnyLoading && styles.buttonDisabled,
+            ]}
+          >
+            <Text style={styles.googleIcon}>G</Text>
+            <Text style={styles.googleButtonText}>
+              {googleLoading ? 'Signing in...' : 'Continue with Google'}
+            </Text>
+          </Pressable>
+
+          <View style={styles.dividerContainer}>
+            <View style={styles.dividerLine} />
+            <Text style={styles.dividerText}>or sign in with phone</Text>
+            <View style={styles.dividerLine} />
+          </View>
+
+          {/* Phone Number Sign-In */}
           <Text style={styles.label}>Phone Number</Text>
           <View style={styles.inputRow}>
             <View style={styles.prefixBox}>
@@ -100,6 +262,7 @@ export default function LoginScreen() {
                 setPhone(text);
                 if (error) setError('');
               }}
+              editable={!isAnyLoading}
             />
           </View>
 
@@ -109,14 +272,14 @@ export default function LoginScreen() {
 
           <Pressable
             onPress={handleSendOtp}
-            disabled={!isValid || loading}
+            disabled={!isValid || isAnyLoading}
             style={({ pressed }) => [
               styles.button,
-              (!isValid || loading) && styles.buttonDisabled,
+              (!isValid || isAnyLoading) && styles.buttonDisabled,
               pressed && isValid && styles.buttonPressed,
             ]}
           >
-            <Text style={[styles.buttonText, (!isValid || loading) && styles.buttonTextDisabled]}>
+            <Text style={[styles.buttonText, (!isValid || isAnyLoading) && styles.buttonTextDisabled]}>
               {loading ? 'Sending...' : 'Send OTP'}
             </Text>
           </Pressable>
@@ -124,23 +287,6 @@ export default function LoginScreen() {
           {Platform.OS !== 'web' && (
             <Text style={styles.demoHint}>📱 Demo mode — any 6-digit OTP will work</Text>
           )}
-
-          <View style={styles.dividerContainer}>
-            <View style={styles.dividerLine} />
-            <Text style={styles.dividerText}>or continue with</Text>
-            <View style={styles.dividerLine} />
-          </View>
-
-          <Pressable
-            onPress={() => {}}
-            style={({ pressed }) => [
-              styles.googleButton,
-              pressed && styles.buttonPressed,
-            ]}
-          >
-            <Text style={styles.googleIcon}>G</Text>
-            <Text style={styles.googleButtonText}>Continue with Google</Text>
-          </Pressable>
 
           <Text style={styles.terms}>
             By continuing, you agree to our{' '}
@@ -263,6 +409,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     marginBottom: 20,
+    marginTop: 4,
   },
   dividerLine: {
     flex: 1,
@@ -282,7 +429,7 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 24,
+    marginBottom: 16,
     borderWidth: 1,
     borderColor: colors.border,
   },

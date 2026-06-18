@@ -1,9 +1,12 @@
 import React, { useEffect, useRef } from 'react';
 import { View, Text, StyleSheet, Pressable, Animated } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
+import { Audio } from 'expo-av';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import QRCode from 'react-native-qrcode-svg';
 import { colors } from '../../constants/colors';
 import { fonts } from '../../constants/fonts';
+import { Check } from 'lucide-react-native';
 
 export default function BookingSuccessScreen() {
   const router = useRouter();
@@ -21,6 +24,22 @@ export default function BookingSuccessScreen() {
   const slideAnim = useRef(new Animated.Value(40)).current;
 
   useEffect(() => {
+    let sound: Audio.Sound;
+
+    async function playSound() {
+      try {
+        const { sound: soundObj } = await Audio.Sound.createAsync(
+          require('../../assets/payment-notification.mp4')
+        );
+        sound = soundObj;
+        await sound.playAsync();
+      } catch (error) {
+        console.error('Error playing sound:', error);
+      }
+    }
+    
+    playSound();
+
     Animated.sequence([
       Animated.spring(scaleAnim, {
         toValue: 1,
@@ -41,6 +60,12 @@ export default function BookingSuccessScreen() {
         }),
       ]),
     ]).start();
+
+    return () => {
+      if (sound) {
+        sound.unloadAsync();
+      }
+    };
   }, []);
 
   return (
@@ -48,27 +73,24 @@ export default function BookingSuccessScreen() {
       <View style={styles.content}>
         {/* Animated Checkmark */}
         <Animated.View style={[styles.checkCircle, { transform: [{ scale: scaleAnim }] }]}>
-          <Text style={styles.checkMark}>✓</Text>
+          <Check size={44} color={colors.bgPrimary} strokeWidth={3} />
         </Animated.View>
 
         <Animated.View style={[styles.textArea, { opacity: fadeAnim, transform: [{ translateY: slideAnim }] }]}>
           <Text style={styles.title}>Booking Confirmed!</Text>
           <Text style={styles.subtitle}>Your charging slot has been reserved</Text>
 
-          {/* QR Code Placeholder */}
+          {/* Real QR Code */}
           <View style={styles.qrContainer}>
-            <View style={styles.qrGrid}>
-              {Array.from({ length: 64 }).map((_, i) => (
-                <View
-                  key={i}
-                  style={[
-                    styles.qrCell,
-                    { opacity: Math.random() > 0.4 ? 1 : 0.15 },
-                  ]}
-                />
-              ))}
+            <View style={styles.qrWrapper}>
+              <QRCode
+                value={`https://google.com/search?q=${encodeURIComponent(params.stationName + ' charging ' + params.time)}`}
+                size={120}
+                color={colors.textPrimary}
+                backgroundColor={colors.cardSurface}
+              />
             </View>
-            <Text style={styles.qrLabel}>Show this at station</Text>
+            <Text style={styles.qrLabel}>Scan to view station details</Text>
           </View>
 
           {/* Booking Details Card */}
@@ -89,7 +111,7 @@ export default function BookingSuccessScreen() {
             </View>
             <View style={styles.divider} />
             <View style={styles.detailRow}>
-              <Text style={styles.detailLabel}>Amount</Text>
+              <Text style={styles.detailLabel}>Advance Paid</Text>
               <Text style={styles.costValue}>₹{params.cost}</Text>
             </View>
             <View style={styles.divider} />
@@ -145,9 +167,7 @@ const styles = StyleSheet.create({
     elevation: 10,
   },
   checkMark: {
-    fontSize: 44,
-    color: colors.bgPrimary,
-    fontWeight: 'bold',
+    // Replaced with vector icon
   },
   textArea: {
     width: '100%',
@@ -170,24 +190,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 24,
   },
-  qrGrid: {
-    width: 120,
-    height: 120,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+  qrWrapper: {
+    width: 140,
+    height: 140,
     borderRadius: 12,
-    overflow: 'hidden',
     borderWidth: 2,
     borderColor: colors.border,
-    padding: 8,
     backgroundColor: colors.cardSurface,
-  },
-  qrCell: {
-    width: 12,
-    height: 12,
-    margin: 0.5,
-    backgroundColor: colors.accentGreen,
-    borderRadius: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   qrLabel: {
     fontFamily: fonts.dmSans.regular,

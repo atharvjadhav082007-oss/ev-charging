@@ -7,10 +7,10 @@ import * as Location from 'expo-location';
 import { colors } from '../../constants/colors';
 import { fonts } from '../../constants/fonts';
 import { stations as dummyStations, Station } from '../../data/dummyData';
+import { Search, MapPin, Star, Zap } from 'lucide-react-native';
 
 const { width, height } = Dimensions.get('window');
 
-const API_KEY = '697bbf00-b288-46a2-b2bf-c8d3d40a5206';
 // Default to Pune if location fails
 const DEFAULT_LAT = 18.5204;
 const DEFAULT_LNG = 73.8567;
@@ -50,21 +50,36 @@ export default function MapScreen() {
   const fetchStationsForLocation = async (lat: number, lng: number) => {
     try {
       setIsLoading(true);
-      const params = {
-        output: "json",
-        key: API_KEY,
-        latitude: lat.toString(),
-        longitude: lng.toString(),
-        distance: "20"
-      };
+      const apiKey = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY;
+      if (!apiKey) {
+        setApiError('No Google Maps API Key');
+        setStationList(dummyStations);
+        setIsLoading(false);
+        return;
+      }
 
-      const queryString = Object.entries(params)
-        .map(([key, value]) => `${key}=${encodeURIComponent(value)}`)
-        .join("&");
-
-      const url = `https://api.openchargemap.io/v3/poi/?${queryString}`;
-      
-      const response = await fetch(url);
+      const response = await fetch(
+        'https://places.googleapis.com/v1/places:searchNearby',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Goog-Api-Key': apiKey,
+            'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.location,places.rating,places.currentOpeningHours',
+          },
+          body: JSON.stringify({
+            includedTypes: ['electric_vehicle_charging_station'],
+            maxResultCount: 15,
+            locationRestriction: {
+              circle: {
+                center: { latitude: lat, longitude: lng },
+                radius: 10000.0, // 10km
+              },
+            },
+            rankPreference: 'DISTANCE',
+          }),
+        }
+      );
 
       if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status}`);
@@ -72,57 +87,54 @@ export default function MapScreen() {
 
       const data = await response.json();
       
-      if (data && Array.isArray(data) && data.length > 0) {
-        const mappedStations: Station[] = data.map((poi: any, index: number) => {
-          const addressInfo = poi.AddressInfo || {};
-          const connections = poi.Connections || [];
-          
-          const connectors = connections.map((c: any) => {
-            let type: 'CCS2' | 'Type2' | 'CHAdeMO' = 'CCS2';
-            const title = (c.ConnectionType?.Title || '').toLowerCase();
-            if (title.includes('type 2') || title.includes('type2')) {
-              type = 'Type2';
-            } else if (title.includes('chademo')) {
-              type = 'CHAdeMO';
-            }
-            return {
-              type,
-              powerKw: c.PowerKW || 50,
-              count: c.Quantity || 1,
-              available: c.StatusType?.IsOperational !== false ? (c.Quantity || 1) : 0,
-              status: c.StatusType?.IsOperational !== false ? 'Available' : 'Faulted',
-            };
-          });
+      if (data && data.places && data.places.length > 0) {
+        const mappedStations = data.places.map((place: any, index: number) => {
+          const placeLat = place.location?.latitude || lat;
+          const placeLng = place.location?.longitude || lng;
+          const isOpen = place.currentOpeningHours?.openNow;
+
+          // Simple distance calc for display
+          const R = 6371; // km
+          const dLat = (placeLat - lat) * (Math.PI / 180);
+          const dLon = (placeLng - lng) * (Math.PI / 180);
+          const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+            Math.cos(lat * (Math.PI / 180)) * Math.cos(placeLat * (Math.PI / 180)) *
+            Math.sin(dLon / 2) * Math.sin(dLon / 2);
+          const distKm = R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+          const distanceStr = distKm < 1 ? `${Math.round(distKm * 1000)} m` : `${distKm.toFixed(1)} km`;
 
           return {
-            id: String(poi.ID || `api-${index}`),
-            name: addressInfo.Title || `EV Station #${poi.ID}`,
-            network: poi.OperatorInfo?.Title || 'Independent Network',
-            networkColor: index % 2 === 0 ? colors.accentGreen : colors.blue,
-            address: addressInfo.AddressLine1 || addressInfo.AddressLine2 || `${addressInfo.Town || 'Unknown City'}, ${addressInfo.StateOrProvince || ''}`,
-            lat: addressInfo.Latitude || lat,
-            lng: addressInfo.Longitude || lng,
-            connectors: connectors.length > 0 ? connectors : [{ type: 'CCS2', powerKw: 50, count: 1, available: 1, status: 'Available' }],
-            pricePerKwh: 16 + (index % 4),
-            rating: Number((4.0 + (poi.ID % 10) / 10).toFixed(1)),
-            ratingBreakdown: { speed: 4.2, cleanliness: 4.5, amenities: 4.1 },
-            hours: '24×7',
-            is24x7: true,
-            amenities: ['Parking', 'Restroom'],
-            amenityEmojis: ['🅿️', '🚻'],
+            id: place.id || `places-${index}`,
+            name: place.displayName?.text || `EV Station`,
+            network: 'Independent Network',
+            networkColor: colors.blue,
+            address: place.formattedAddress || 'Unknown address',
+            lat: placeLat,
+            lng: placeLng,
+            connectors: [{ type: 'CCS2', powerKw: 50, count: 1, available: 1, status: 'Available' }],
+            pricePerKwh: 18,
+            rating: place.rating || 4.0,
+            ratingBreakdown: { speed: 4.0, cleanliness: 4.0, amenities: 4.0 },
+            hours: isOpen ? 'Open' : 'Closed',
+            is24x7: false,
+            amenities: ['Parking'],
+            amenityEmojis: [],
             nearbyPlaces: [],
             reviews: [],
-            distance: addressInfo.Distance ? `${addressInfo.Distance.toFixed(1)} km` : 'Unknown',
-            status: connectors.some((c: any) => c.available > 0) ? 'Available' : 'Busy',
-          };
+            distance: distanceStr,
+            status: isOpen === false ? 'Busy' : 'Available',
+            isExternal: true
+          } as any;
         });
 
         setStationList(mappedStations);
+        setApiError(null);
       } else {
-        setStationList([]);
+        setApiError('No stations found in this area');
+        setStationList(dummyStations);
       }
     } catch (err: any) {
-      console.error('Error fetching from Open Charge Map API:', err);
+      console.error('Error fetching from Google Places API:', err);
       setApiError(err.message || 'Failed to load live API data');
       setStationList(dummyStations); // Fallback to dummy data on error
     } finally {
@@ -213,7 +225,7 @@ export default function MapScreen() {
       {/* Search overlay */}
       <View style={styles.searchOverlay}>
         <View style={styles.searchBar}>
-          <Text style={styles.searchIcon}>🔍</Text>
+          <Search size={16} color={colors.textSecondary} style={{ marginRight: 10 }} />
           <TextInput
             style={styles.searchInput}
             placeholder="Search charging stations or cities..."
@@ -229,9 +241,9 @@ export default function MapScreen() {
 
       {/* API Key Status overlay at top right below search */}
       <View style={styles.apiKeyBadge}>
-        <View style={styles.apiDot} />
+        <View style={[styles.apiDot, { backgroundColor: apiError ? colors.accentOrange : colors.accentGreen }]} />
         <Text style={styles.apiKeyText} numberOfLines={1}>
-          API: Open Charge Map
+          API: Google Places {apiError ? '(Error/Empty)' : '(Live)'}
         </Text>
       </View>
 
@@ -274,9 +286,12 @@ export default function MapScreen() {
 
         {/* Map label */}
         <View style={styles.mapLabel}>
-          <Text style={styles.mapLabelText}>
-            📍 {locationName} {apiError ? '(Fallback Data)' : ''}
-          </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <MapPin size={12} color={colors.textSecondary} style={{ marginRight: 4 }} />
+            <Text style={styles.mapLabelText}>
+              {locationName} {apiError ? '(Fallback Data)' : ''}
+            </Text>
+          </View>
         </View>
       </View>
 
@@ -291,18 +306,18 @@ export default function MapScreen() {
                 <Text style={styles.sheetAddress} numberOfLines={1}>{selectedStation.address}</Text>
               </View>
               <View style={styles.ratingBadge}>
-                <Text style={styles.ratingStar}>★</Text>
+                <Star size={14} color="#FFD700" fill="#FFD700" />
                 <Text style={styles.ratingValue}>{selectedStation.rating}</Text>
               </View>
             </View>
 
             <View style={styles.sheetMeta}>
               <View style={styles.metaItem}>
-                <Text style={styles.metaIcon}>📍</Text>
+                <MapPin size={14} color={colors.textPrimary} />
                 <Text style={styles.metaText}>{selectedStation.distance}</Text>
               </View>
               <View style={styles.metaItem}>
-                <Text style={styles.metaIcon}>⚡</Text>
+                <Zap size={14} color={colors.textPrimary} />
                 <Text style={styles.metaText}>
                   {selectedStation.connectors.reduce((s, c) => s + c.available, 0)} available
                 </Text>
@@ -321,7 +336,24 @@ export default function MapScreen() {
             </View>
 
             <Pressable
-              onPress={() => router.push(`/station/${selectedStation.id}`)}
+              onPress={() => {
+                if ((selectedStation as any).isExternal) {
+                  router.push({
+                    pathname: '/station/external',
+                    params: {
+                      name: selectedStation.name,
+                      address: selectedStation.address,
+                      lat: selectedStation.lat,
+                      lng: selectedStation.lng,
+                      distance: selectedStation.distance,
+                      rating: String(selectedStation.rating),
+                      isOpen: selectedStation.status === 'Available' ? 'true' : 'false',
+                    },
+                  });
+                } else {
+                  router.push(`/station/${selectedStation.id}`);
+                }
+              }}
               style={({ pressed }) => [styles.viewBtn, pressed && { opacity: 0.8, transform: [{ scale: 0.96 }] }]}
             >
               <Text style={styles.viewBtnText}>View Details →</Text>
@@ -336,7 +368,7 @@ export default function MapScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#000000',
+    backgroundColor: colors.bgPrimary,
   },
   searchOverlay: {
     position: 'absolute',
@@ -356,8 +388,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   searchIcon: {
-    fontSize: 16,
-    marginRight: 10,
+    // Replaced with vector icon
   },
   searchInput: {
     flex: 1,
@@ -394,7 +425,7 @@ const styles = StyleSheet.create({
   },
   mapArea: {
     flex: 1,
-    backgroundColor: '#000000',
+    backgroundColor: colors.bgPrimary,
     position: 'relative',
   },
   map: {
@@ -412,7 +443,7 @@ const styles = StyleSheet.create({
     bottom: 0,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#000000B0',
+    backgroundColor: colors.bgPrimary + 'B0',
     zIndex: 5,
   },
   loadingText: {

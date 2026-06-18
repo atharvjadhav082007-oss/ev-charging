@@ -1,24 +1,43 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, Pressable, Alert } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Pressable, Alert, Platform } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors } from '../../constants/colors';
 import { fonts } from '../../constants/fonts';
-import { userProfile } from '../../data/dummyData';
+import { userProfile as fallbackUserProfile } from '../../data/dummyData';
 import { useAuthStore } from '../../store/useAuthStore';
+import { signOut } from '../../firebase/auth';
+import { Bell, CreditCard, Car, HelpCircle, LogOut, ChevronRight } from 'lucide-react-native';
 
 export default function ProfileScreen() {
   const router = useRouter();
   const logout = useAuthStore(s => s.logout);
+  const storeUser = useAuthStore(s => s.user);
+  const userProfile = storeUser || fallbackUserProfile;
+  const vehicles = userProfile.vehicles || [];
+  const activeVehicleId = userProfile.activeVehicleId || (vehicles.length > 0 ? vehicles[0].id : null);
+  const activeVehicle = vehicles.find(v => v.id === activeVehicleId) || vehicles[0];
+
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    if (Platform.OS === 'web') {
+      const confirmLogout = window.confirm('Are you sure you want to logout?');
+      if (confirmLogout) {
+        await signOut();
+        logout();
+        router.replace('/(auth)/login');
+      }
+      return;
+    }
+
     Alert.alert('Logout', 'Are you sure you want to logout?', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Logout',
         style: 'destructive',
-        onPress: () => {
+        onPress: async () => {
+          await signOut();
           logout();
           router.replace('/(auth)/login');
         },
@@ -27,10 +46,10 @@ export default function ProfileScreen() {
   };
 
   const settingsItems = [
-    { icon: '🔔', label: 'Notifications', isToggle: true },
-    { icon: '💳', label: 'Payment Methods', isToggle: false },
-    { icon: '🚗', label: 'Manage Vehicles', isToggle: false },
-    { icon: '❓', label: 'Help & Support', isToggle: false },
+    { icon: <Bell size={20} color={colors.textPrimary} />, label: 'Notifications', isToggle: true },
+    { icon: <CreditCard size={20} color={colors.textPrimary} />, label: 'Payment Methods', isToggle: false },
+    { icon: <Car size={20} color={colors.textPrimary} />, label: 'Manage Vehicles', isToggle: false },
+    { icon: <HelpCircle size={20} color={colors.textPrimary} />, label: 'Help & Support', isToggle: false },
   ];
 
   return (
@@ -43,34 +62,49 @@ export default function ProfileScreen() {
           </View>
           <Text style={styles.profileName}>{userProfile.name}</Text>
           <Text style={styles.profileEmail}>{userProfile.email}</Text>
-          <View style={styles.verifiedBadge}>
-            <Text style={styles.verifiedText}>✓ Verified</Text>
+          <View style={styles.badgeRow}>
+            <View style={styles.verifiedBadge}>
+              <Text style={styles.verifiedText}>✓ Verified</Text>
+            </View>
+            {userProfile.authProvider && (
+              <View style={[styles.providerBadge, {
+                backgroundColor: userProfile.authProvider === 'google' ? '#4285F4' + '20' : colors.accentOrange + '20',
+              }]}>
+                <Text style={[styles.providerText, {
+                  color: userProfile.authProvider === 'google' ? '#4285F4' : colors.accentOrange,
+                }]}>
+                  {userProfile.authProvider === 'google' ? 'G Google' : '📱 Phone'}
+                </Text>
+              </View>
+            )}
           </View>
         </View>
 
         {/* Vehicle Card */}
-        <View style={styles.vehicleCard}>
-          <View style={styles.vehicleHeader}>
-            <Text style={styles.vehicleIcon}>🚗</Text>
-            <View style={styles.vehicleInfo}>
-              <Text style={styles.vehicleModel}>{userProfile.vehicle.brand} {userProfile.vehicle.model}</Text>
-              <Text style={styles.vehicleRto}>{userProfile.vehicle.rto}</Text>
+        {activeVehicle && (
+          <View style={styles.vehicleCard}>
+            <View style={styles.vehicleHeader}>
+              <Car size={24} color={colors.textPrimary} style={{ marginRight: 12 }} />
+              <View style={styles.vehicleInfo}>
+                <Text style={styles.vehicleModel}>{activeVehicle.brand} {activeVehicle.model}</Text>
+                <Text style={styles.vehicleRto}>{activeVehicle.rto}</Text>
+              </View>
+              <View style={styles.activePill}>
+                <Text style={styles.activeText}>Active</Text>
+              </View>
             </View>
-            <View style={styles.activePill}>
-              <Text style={styles.activeText}>Active</Text>
+            <View style={styles.vehicleMeta}>
+              <View style={styles.metaItem}>
+                <Text style={styles.metaLabel}>Battery</Text>
+                <Text style={styles.metaValue}>{activeVehicle.batteryKwh} kWh</Text>
+              </View>
+              <View style={styles.metaItem}>
+                <Text style={styles.metaLabel}>Type</Text>
+                <Text style={styles.metaValue}>{activeVehicle.type}</Text>
+              </View>
             </View>
           </View>
-          <View style={styles.vehicleMeta}>
-            <View style={styles.metaItem}>
-              <Text style={styles.metaLabel}>Battery</Text>
-              <Text style={styles.metaValue}>{userProfile.vehicle.batteryKwh} kWh</Text>
-            </View>
-            <View style={styles.metaItem}>
-              <Text style={styles.metaLabel}>Type</Text>
-              <Text style={styles.metaValue}>{userProfile.vehicle.type}</Text>
-            </View>
-          </View>
-        </View>
+        )}
 
         {/* Stats Row */}
         <View style={styles.statsRow}>
@@ -101,11 +135,15 @@ export default function ProfileScreen() {
               onPress={() => {
                 if (item.isToggle) {
                   setNotificationsEnabled(!notificationsEnabled);
+                } else if (item.label === 'Manage Vehicles') {
+                  router.push('/profile/manage-vehicles');
+                } else if (item.label === 'Payment Methods') {
+                  router.push('/profile/payment-methods');
                 }
               }}
             >
               <View style={styles.settingsLeft}>
-                <Text style={styles.settingsIcon}>{item.icon}</Text>
+                <View style={styles.settingsIconWrapper}>{item.icon}</View>
                 <Text style={styles.settingsLabel}>{item.label}</Text>
               </View>
               {item.isToggle ? (
@@ -113,7 +151,7 @@ export default function ProfileScreen() {
                   <View style={[styles.toggleKnob, notificationsEnabled && styles.toggleKnobActive]} />
                 </View>
               ) : (
-                <Text style={styles.chevron}>›</Text>
+                <ChevronRight size={20} color={colors.textSecondary} />
               )}
             </Pressable>
           ))}
@@ -124,10 +162,10 @@ export default function ProfileScreen() {
             onPress={handleLogout}
           >
             <View style={styles.settingsLeft}>
-              <Text style={styles.settingsIcon}>🚪</Text>
+              <View style={styles.settingsIconWrapper}><LogOut size={20} color={colors.error} /></View>
               <Text style={styles.logoutText}>Logout</Text>
             </View>
-            <Text style={styles.chevronRed}>›</Text>
+            <ChevronRight size={20} color={colors.error} />
           </Pressable>
         </View>
 
@@ -189,6 +227,20 @@ const styles = StyleSheet.create({
     fontFamily: fonts.dmSans.medium,
     fontSize: 13,
     color: colors.accentGreen,
+  },
+  badgeRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 2,
+  },
+  providerBadge: {
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 20,
+  },
+  providerText: {
+    fontFamily: fonts.dmSans.medium,
+    fontSize: 13,
   },
   vehicleCard: {
     backgroundColor: colors.cardAlt,
@@ -312,18 +364,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 14,
   },
-  settingsIcon: {
-    fontSize: 20,
+  settingsIconWrapper: {
+    width: 24,
+    alignItems: 'center',
   },
   settingsLabel: {
     fontFamily: fonts.dmSans.medium,
     fontSize: 15,
     color: colors.textPrimary,
-  },
-  chevron: {
-    fontFamily: fonts.dmSans.bold,
-    fontSize: 22,
-    color: colors.textSecondary,
   },
   toggle: {
     width: 48,
@@ -357,11 +405,6 @@ const styles = StyleSheet.create({
   logoutText: {
     fontFamily: fonts.dmSans.medium,
     fontSize: 15,
-    color: colors.error,
-  },
-  chevronRed: {
-    fontFamily: fonts.dmSans.bold,
-    fontSize: 22,
     color: colors.error,
   },
   version: {
