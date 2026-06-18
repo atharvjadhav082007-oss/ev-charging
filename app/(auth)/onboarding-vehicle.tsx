@@ -4,13 +4,20 @@ import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors } from '../../constants/colors';
 import { fonts } from '../../constants/fonts';
-import { vehicleTypes } from '../../data/dummyData';
+import { Image } from 'react-native';
 import { useVehicleStore } from '../../store/useVehicleStore';
 
 export default function OnboardingVehicleScreen() {
   const router = useRouter();
   const [selectedType, setSelectedType] = useState('');
   const setStoreType = useVehicleStore(s => s.setSelectedType);
+
+  const vehicleTypesData = [
+    { id: 'Bike', label: 'Bike', image: require('../../assets/images/bike.png') },
+    { id: 'Scooty', label: 'Scooty', image: require('../../assets/images/scooty.png') },
+    { id: 'Car', label: 'Car', image: require('../../assets/images/car.png') },
+    { id: 'E-Rickshaw', label: 'E-Rickshaw', image: require('../../assets/images/erickshaw.png') },
+  ];
 
   const handleNext = () => {
     setStoreType(selectedType);
@@ -30,7 +37,7 @@ export default function OnboardingVehicleScreen() {
         <Text style={styles.subtitle}>Select your vehicle type to get started</Text>
 
         <View style={styles.grid}>
-          {vehicleTypes.map((type) => {
+          {vehicleTypesData.map((type) => {
             const isSelected = selectedType === type.id;
             return (
               <Pressable
@@ -42,7 +49,7 @@ export default function OnboardingVehicleScreen() {
                   pressed && styles.cardPressed,
                 ]}
               >
-                <Text style={styles.typeEmoji}>{type.emoji}</Text>
+                <Image source={type.image} style={styles.typeImage} resizeMode="contain" />
                 <Text style={[styles.typeLabel, isSelected && styles.typeLabelSelected]}>
                   {type.label}
                 </Text>
@@ -119,33 +126,31 @@ const styles = StyleSheet.create({
   },
   typeCard: {
     width: '47%',
+    aspectRatio: 1,
     backgroundColor: colors.cardAlt,
-    borderRadius: 16,
-    padding: 24,
-    alignItems: 'center',
-    borderWidth: 1.5,
+    borderRadius: 20,
+    borderWidth: 2,
     borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 16,
     position: 'relative',
   },
   typeCardSelected: {
     borderColor: colors.accentGreen,
     backgroundColor: colors.accentGreen + '08',
-    shadowColor: colors.accentGreen,
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.3,
-    shadowRadius: 12,
-    elevation: 8,
   },
   cardPressed: {
     transform: [{ scale: 0.96 }],
   },
-  typeEmoji: {
-    fontSize: 42,
+  typeImage: {
+    width: '100%',
+    height: '60%',
     marginBottom: 12,
   },
   typeLabel: {
     fontFamily: fonts.sora.semiBold,
-    fontSize: 14,
+    fontSize: 15,
     color: colors.textSecondary,
   },
   typeLabelSelected: {

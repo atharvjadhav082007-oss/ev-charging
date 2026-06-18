@@ -215,7 +215,7 @@ export default function BookingScreen() {
               })}
             </View>
 
-            {selectedConnector && (
+            {!!selectedConnector && (
               <>
                 <View style={{ height: 20 }} />
                 <BookingSummary

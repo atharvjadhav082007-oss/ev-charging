@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { View, Text, StyleSheet, Pressable, Animated } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
+import { Audio } from 'expo-av';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import QRCode from 'react-native-qrcode-svg';
 import { colors } from '../../constants/colors';
@@ -23,6 +24,22 @@ export default function BookingSuccessScreen() {
   const slideAnim = useRef(new Animated.Value(40)).current;
 
   useEffect(() => {
+    let sound: Audio.Sound;
+
+    async function playSound() {
+      try {
+        const { sound: soundObj } = await Audio.Sound.createAsync(
+          require('../../assets/payment-notification.mp4')
+        );
+        sound = soundObj;
+        await sound.playAsync();
+      } catch (error) {
+        console.error('Error playing sound:', error);
+      }
+    }
+    
+    playSound();
+
     Animated.sequence([
       Animated.spring(scaleAnim, {
         toValue: 1,
@@ -43,6 +60,12 @@ export default function BookingSuccessScreen() {
         }),
       ]),
     ]).start();
+
+    return () => {
+      if (sound) {
+        sound.unloadAsync();
+      }
+    };
   }, []);
 
   return (

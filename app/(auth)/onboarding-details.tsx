@@ -6,9 +6,11 @@ import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors } from '../../constants/colors';
 import { fonts } from '../../constants/fonts';
-import { vehicleBrands, brandChips, UserProfile } from '../../data/dummyData';
+import { UserProfile } from '../../data/dummyData';
+import { vehicleDatabase } from '../../data/vehicleDatabase';
 import { useVehicleStore } from '../../store/useVehicleStore';
 import { useAuthStore } from '../../store/useAuthStore';
+import Dropdown from '../../components/ui/Dropdown';
 
 export default function OnboardingDetailsScreen() {
   const router = useRouter();
@@ -31,8 +33,19 @@ export default function OnboardingDetailsScreen() {
   const [rtoError, setRtoError] = useState('');
   const [isSaving, setIsSaving] = useState(false);
 
-  const brandData = vehicleBrands.find(b => b.name === selectedBrand);
-  const models = brandData?.models || [];
+  const typeData = vehicleDatabase[selectedType || 'Car'] || {};
+  const brands = Object.keys(typeData);
+  const models = selectedBrand && typeData[selectedBrand] ? typeData[selectedBrand] : [];
+
+  const validateEmail = (text: string) => {
+    setEmail(text);
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (text.trim().length > 0 && !emailRegex.test(text.trim())) {
+      setEmailError('Invalid email format');
+    } else {
+      setEmailError('');
+    }
+  };
 
   const validateEmail = (text: string) => {
     setEmail(text);
@@ -139,70 +152,30 @@ export default function OnboardingDetailsScreen() {
           <Text style={[styles.errorText, { marginTop: -4, marginBottom: 12 }]}>{emailError}</Text>
         ) : null}
 
-        {/* Brand Chips */}
-        <Text style={styles.sectionLabel}>Brand</Text>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll}>
-          <View style={styles.chipRow}>
-            {brandChips.map((brand) => {
-              const isSelected = selectedBrand === brand;
-              return (
-                <Pressable
-                  key={brand}
-                  onPress={() => {
-                    setSelectedBrand(brand);
-                    setSelectedModel('');
-                  }}
-                  style={[styles.chip, isSelected && styles.chipSelected]}
-                >
-                  <Text style={[styles.chipText, isSelected && styles.chipTextSelected]}>
-                    {brand}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        </ScrollView>
 
-        {/* Models */}
-        {models.length > 0 && (
-          <>
-            <Text style={styles.sectionLabel}>Model</Text>
-            <View style={styles.modelList}>
-              {models.map((model) => {
-                const isSelected = selectedModel === model.name;
-                return (
-                  <Pressable
-                    key={model.name}
-                    onPress={() => {
-                      setSelectedModel(model.name);
-                      setSelectedBattery(model.batteryKwh);
-                    }}
-                    style={({ pressed }) => [
-                      styles.modelCard,
-                      isSelected && styles.modelCardSelected,
-                      pressed && styles.cardPressed,
-                    ]}
-                  >
-                    <View style={styles.modelInfo}>
-                      <Text style={[styles.modelName, isSelected && styles.modelNameSelected]}>
-                        {model.name}
-                      </Text>
-                      <View style={styles.batteryBadge}>
-                        <Text style={styles.batteryText}>🔋 {model.batteryKwh} kWh</Text>
-                      </View>
-                    </View>
-                    {isSelected && (
-                      <View style={styles.radioSelected}>
-                        <View style={styles.radioInner} />
-                      </View>
-                    )}
-                    {!isSelected && <View style={styles.radioEmpty} />}
-                  </Pressable>
-                );
-              })}
-            </View>
-          </>
-        )}
+        {/* Brand Dropdown */}
+        <Dropdown
+          label="Brand"
+          value={selectedBrand}
+          options={brands}
+          placeholder="Select Brand"
+          onSelect={(val) => {
+            setSelectedBrand(val);
+            setSelectedModel('');
+          }}
+        />
+
+        {/* Model Dropdown */}
+        <Dropdown
+          label="Model"
+          value={selectedModel}
+          options={models}
+          placeholder="Select Model"
+          onSelect={(val) => {
+            setSelectedModel(val);
+            setSelectedBattery(0);
+          }}
+        />
 
         {/* RTO Number */}
         <Text style={styles.sectionLabel}>Vehicle Registration No.</Text>
