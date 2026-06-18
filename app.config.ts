@@ -13,6 +13,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     "expo-router",
     "expo-font",
     "expo-splash-screen",
+    "expo-web-browser",
     [
       "expo-location",
       {
@@ -33,6 +34,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       monochromeImage: "./assets/android-icon-monochrome.png",
     },
     package: "com.chargego.app",
+    googleServicesFile: "./google-services.json",
     config: {
       googleMaps: {
         apiKey: process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY ?? "",
@@ -42,6 +44,11 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   web: {
     bundler: "metro",
     favicon: "./assets/favicon.png",
+  },
+  extra: {
+    eas: {
+      projectId: "749aa652-7db2-4791-99a4-3b48f92693a9"
+    }
   },
   experiments: {
     typedRoutes: true,

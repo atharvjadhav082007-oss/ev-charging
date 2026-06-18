@@ -49,13 +49,13 @@ const BASE_HTML = `
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
-    html, body { width: 100%; height: 100%; background: #0A0E1A; }
+    html, body { width: 100%; height: 100%; background: #F6F6F2; }
     #map { width: 100vw; height: 100vh; }
     .ev-marker {
       display: flex; align-items: center; justify-content: center;
       width: 36px; height: 36px; border-radius: 50%;
-      font-size: 15px; border: 2px solid rgba(255,255,255,0.2);
-      box-shadow: 0 0 14px rgba(0,255,136,0.35);
+      font-size: 15px; border: 2px solid rgba(255,255,255,0.8);
+      box-shadow: 0 0 14px rgba(0,200,83,0.25);
       cursor: pointer; transition: transform 0.15s;
     }
     .ev-marker:hover { transform: scale(1.15); }
@@ -75,7 +75,7 @@ const BASE_HTML = `
     attributionControl: false
   }).setView([${DEFAULT_LAT}, ${DEFAULT_LNG}], 13);
 
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
     maxZoom: 19, subdomains: 'abcd'
   }).addTo(map);
 
@@ -208,7 +208,7 @@ export const PROVIDER_GOOGLE = 'google' as const;
 const styles = StyleSheet.create({
   map: { flex: 1 },
   loading: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: colors.bgPrimary,
     alignItems: 'center',
     justifyContent: 'center',

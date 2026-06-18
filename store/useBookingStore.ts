@@ -1,6 +1,5 @@
 import { create } from 'zustand';
 import {
-  bookings as dummyBookings,
   activeSession as dummySession,
   bookmarkedStationIds,
 } from '../data/dummyData';
@@ -16,6 +15,7 @@ interface BookingState {
   selectedConnector: string;
   bookingStep: number;
   setActiveBooking: (booking: Booking | null) => void;
+  setBookings: (bookings: Booking[]) => void;
   addBooking: (booking: Booking) => void;
   setActiveSession: (session: ActiveSession | null) => void;
   toggleBookmark: (stationId: string) => void;
@@ -23,12 +23,11 @@ interface BookingState {
   setSelectedTime: (time: string) => void;
   setSelectedConnector: (connector: string) => void;
   setBookingStep: (step: number) => void;
-  loadDummyData: () => void;
 }
 
 export const useBookingStore = create<BookingState>((set) => ({
   activeBooking: null,
-  bookings: dummyBookings,
+  bookings: [], // Now starts empty, fetched via Firebase
   activeSession: dummySession,
   bookmarkedIds: bookmarkedStationIds,
   selectedDate: '',
@@ -36,7 +35,9 @@ export const useBookingStore = create<BookingState>((set) => ({
   selectedConnector: '',
   bookingStep: 0,
   setActiveBooking: (booking) => set({ activeBooking: booking }),
+  setBookings: (bookings) => set({ bookings }),
   addBooking: (booking) => set((state) => ({
+    // Optimistic update, Firebase listener will overwrite this anyway
     bookings: [...state.bookings, booking],
   })),
   setActiveSession: (session) => set({ activeSession: session }),
@@ -49,9 +50,4 @@ export const useBookingStore = create<BookingState>((set) => ({
   setSelectedTime: (time) => set({ selectedTime: time }),
   setSelectedConnector: (connector) => set({ selectedConnector: connector }),
   setBookingStep: (step) => set({ bookingStep: step }),
-  loadDummyData: () => set({
-    bookings: dummyBookings,
-    activeSession: dummySession,
-    bookmarkedIds: bookmarkedStationIds,
-  }),
 }));

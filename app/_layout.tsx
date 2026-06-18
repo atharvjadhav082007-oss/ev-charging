@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { View } from 'react-native';
+import { View, Alert } from 'react-native';
 import {
   useFonts,
   Sora_400Regular,
@@ -21,6 +21,8 @@ import {
 } from '@expo-google-fonts/jetbrains-mono';
 import * as SplashScreen from 'expo-splash-screen';
 import { colors } from '../constants/colors';
+import { useBookingStore } from '../store/useBookingStore';
+import { listenToBookings } from '../firebase/bookings';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -42,6 +44,19 @@ export default function RootLayout() {
     if (fontsLoaded) {
       SplashScreen.hideAsync();
     }
+    
+    // Start global real-time listener for Firebase Bookings
+    const unsubscribe = listenToBookings((bookings) => {
+      useBookingStore.getState().setBookings(bookings);
+    }, (error) => {
+      console.error(error);
+      Alert.alert(
+        "Database Error", 
+        "Failed to read bookings from Firebase. This is usually because your Firestore Security Rules are set to deny read access.\n\nPlease go to Firebase Console -> Firestore Database -> Rules, and set them to:\nallow read, write: if true;"
+      );
+    });
+
+    return () => unsubscribe(); // Cleanup listener on unmount
   }, [fontsLoaded]);
 
   if (!fontsLoaded) {
@@ -50,7 +65,7 @@ export default function RootLayout() {
 
   return (
     <>
-      <StatusBar style="light" />
+      <StatusBar style="dark" />
       <Stack
         screenOptions={{
           headerShown: false,

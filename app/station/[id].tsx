@@ -1,18 +1,57 @@
 import React from 'react';
-import { View, Text, StyleSheet, ScrollView, Pressable, FlatList } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Pressable, FlatList, Image } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors } from '../../constants/colors';
 import { fonts } from '../../constants/fonts';
 import { stations } from '../../data/dummyData';
 import { useBookingStore } from '../../store/useBookingStore';
+import { useAuthStore } from '../../store/useAuthStore';
 import ConnectorBadge from '../../components/ui/ConnectorBadge';
+import { Zap, MapPin, Star, Bookmark, Utensils, Coffee, TreePine, ShoppingBag, Wifi, Droplets, Fuel } from 'lucide-react-native';
+
+function renderAmenityIcon(amenity: string) {
+  const a = amenity.toLowerCase();
+  if (a.includes('mall') || a.includes('store')) return <ShoppingBag size={18} color={colors.textPrimary} />;
+  if (a.includes('food') || a.includes('restaurant')) return <Utensils size={18} color={colors.textPrimary} />;
+  if (a.includes('park')) return <TreePine size={18} color={colors.textPrimary} />;
+  if (a.includes('café') || a.includes('coffee')) return <Coffee size={18} color={colors.textPrimary} />;
+  if (a.includes('wifi')) return <Wifi size={18} color={colors.textPrimary} />;
+  if (a.includes('restroom')) return <Droplets size={18} color={colors.textPrimary} />;
+  if (a.includes('petrol') || a.includes('pump')) return <Fuel size={18} color={colors.textPrimary} />;
+  return <MapPin size={18} color={colors.textPrimary} />;
+}
+
+function renderPlaceIcon(category: string) {
+  const c = (category || '').toLowerCase();
+  if (c.includes('food') || c.includes('restaurant')) return <Utensils size={28} color={colors.textPrimary} />;
+  if (c.includes('café') || c.includes('coffee')) return <Coffee size={28} color={colors.textPrimary} />;
+  if (c.includes('park') || c.includes('garden')) return <TreePine size={28} color={colors.textPrimary} />;
+  if (c.includes('shopping') || c.includes('mall')) return <ShoppingBag size={28} color={colors.textPrimary} />;
+  return <MapPin size={28} color={colors.textPrimary} />;
+}
 
 export default function StationDetailScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
   const bookmarkedIds = useBookingStore(s => s.bookmarkedIds);
   const toggleBookmark = useBookingStore(s => s.toggleBookmark);
+
+  const storeUser = useAuthStore(s => s.user);
+  const vehicles = storeUser?.vehicles || [];
+  const activeVehicleId = storeUser?.activeVehicleId || (vehicles.length > 0 ? vehicles[0].id : null);
+  const activeVehicle = vehicles.find(v => v.id === activeVehicleId) || vehicles[0];
+
+  const getVehicleImage = (type?: string) => {
+    switch (type) {
+      case 'Bike': return require('../../assets/images/bike.png');
+      case 'Scooty': return require('../../assets/images/scooty.png');
+      case 'Car': return require('../../assets/images/car.png');
+      case 'E-Rickshaw': return require('../../assets/images/erickshaw.png');
+      default: return null;
+    }
+  };
+  const vehicleImage = getVehicleImage(activeVehicle?.type);
 
   const station = stations.find(s => s.id === id);
   if (!station) {
@@ -44,7 +83,7 @@ export default function StationDetailScreen() {
             <Text style={styles.backText}>← Back</Text>
           </Pressable>
           <Pressable onPress={() => toggleBookmark(station.id)} style={styles.bookmarkBtn}>
-            <Text style={styles.bookmarkIcon}>{isBookmarked ? '🔖' : '📑'}</Text>
+            <Bookmark size={24} color={colors.textPrimary} fill={isBookmarked ? colors.textPrimary : 'transparent'} />
           </Pressable>
         </View>
 
@@ -55,7 +94,11 @@ export default function StationDetailScreen() {
               {station.network}
             </Text>
           </View>
-          <Text style={styles.heroIcon}>⚡</Text>
+          {vehicleImage ? (
+            <Image source={vehicleImage} style={styles.heroImage} resizeMode="contain" />
+          ) : (
+            <Zap size={48} color={station.networkColor} />
+          )}
         </View>
 
         {/* Station Info */}
@@ -64,7 +107,8 @@ export default function StationDetailScreen() {
 
         <View style={styles.metaRow}>
           <View style={styles.distanceBadge}>
-            <Text style={styles.distanceText}>📍 {station.distance}</Text>
+            <MapPin size={13} color={colors.textPrimary} style={{ marginRight: 4 }} />
+            <Text style={styles.distanceText}>{station.distance}</Text>
           </View>
           <View style={[
             styles.hoursPill,
@@ -97,7 +141,7 @@ export default function StationDetailScreen() {
         <View style={styles.amenitiesRow}>
           {station.amenities.map((amenity, index) => (
             <View key={index} style={styles.amenityBadge}>
-              <Text style={styles.amenityEmoji}>{station.amenityEmojis[index]}</Text>
+              {renderAmenityIcon(amenity)}
               <Text style={styles.amenityText}>{amenity}</Text>
             </View>
           ))}
@@ -108,7 +152,11 @@ export default function StationDetailScreen() {
         <View style={styles.ratingCard}>
           <View style={styles.overallRating}>
             <Text style={styles.overallValue}>{station.rating}</Text>
-            <Text style={styles.overallStars}>{renderStars(station.rating)}</Text>
+            <View style={{ flexDirection: 'row', marginTop: 4 }}>
+              {[1,2,3,4,5].map((_, i) => (
+                <Star key={i} size={14} color="#FFD700" fill={i < Math.round(station.rating) ? "#FFD700" : "transparent"} />
+              ))}
+            </View>
             <Text style={styles.overallLabel}>Overall</Text>
           </View>
           <View style={styles.ratingBreakdown}>
@@ -122,7 +170,8 @@ export default function StationDetailScreen() {
                 <View style={styles.ratingBarBg}>
                   <View style={[styles.ratingBarFill, { width: `${(item.value / 5) * 100}%` }]} />
                 </View>
-                <Text style={styles.ratingRowValue}>★ {item.value}</Text>
+                <Star size={10} color="#FFD700" fill="#FFD700" style={{ marginRight: 2 }} />
+                <Text style={styles.ratingRowValue}>{item.value}</Text>
               </View>
             ))}
           </View>
@@ -140,7 +189,11 @@ export default function StationDetailScreen() {
                 <Text style={styles.reviewName}>{review.name}</Text>
                 <Text style={styles.reviewDate}>{review.date}</Text>
               </View>
-              <Text style={styles.reviewStars}>{renderStars(review.stars)}</Text>
+              <View style={{ flexDirection: 'row' }}>
+                {[1,2,3,4,5].map((_, i) => (
+                  <Star key={i} size={12} color="#FFD700" fill={i < review.stars ? "#FFD700" : "transparent"} />
+                ))}
+              </View>
             </View>
             <Text style={styles.reviewText}>{review.text}</Text>
             <View style={styles.reviewTags}>
@@ -158,11 +211,16 @@ export default function StationDetailScreen() {
         <ScrollView horizontal showsHorizontalScrollIndicator={false}>
           {station.nearbyPlaces.map((place, index) => (
             <View key={index} style={styles.placeCard}>
-              <Text style={styles.placeEmoji}>{place.emoji}</Text>
+              <View style={{ marginBottom: 8 }}>
+                {renderPlaceIcon(place.category)}
+              </View>
               <Text style={styles.placeName} numberOfLines={1}>{place.name}</Text>
               <Text style={styles.placeDistance}>{place.distance}</Text>
               {place.rating && (
-                <Text style={styles.placeRating}>★ {place.rating}</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                  <Star size={11} color="#FFD700" fill="#FFD700" style={{ marginRight: 4 }} />
+                  <Text style={styles.placeRating}>{place.rating}</Text>
+                </View>
               )}
             </View>
           ))}
@@ -225,8 +283,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 20,
-    borderWidth: 1,
-    borderColor: colors.border,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.05,
+    shadowRadius: 10,
+    elevation: 2,
     position: 'relative',
   },
   networkBanner: {
@@ -243,6 +304,10 @@ const styles = StyleSheet.create({
   },
   heroIcon: {
     fontSize: 48,
+  },
+  heroImage: {
+    width: 140,
+    height: 80,
   },
   stationName: {
     fontFamily: fonts.sora.bold,
@@ -262,12 +327,17 @@ const styles = StyleSheet.create({
     marginBottom: 24,
   },
   distanceBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
     backgroundColor: colors.cardAlt,
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 10,
-    borderWidth: 1,
-    borderColor: colors.border,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 4,
+    elevation: 1,
   },
   distanceText: {
     fontFamily: fonts.dmSans.medium,
@@ -302,8 +372,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 10,
     borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 4,
+    elevation: 1,
     gap: 8,
   },
   amenityEmoji: {
@@ -318,8 +391,11 @@ const styles = StyleSheet.create({
     backgroundColor: colors.cardAlt,
     borderRadius: 16,
     padding: 18,
-    borderWidth: 1,
-    borderColor: colors.border,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.04,
+    shadowRadius: 10,
+    elevation: 2,
     flexDirection: 'row',
     gap: 20,
   },
@@ -384,8 +460,11 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     padding: 16,
     marginBottom: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.03,
+    shadowRadius: 6,
+    elevation: 1,
   },
   reviewHeader: {
     flexDirection: 'row',
@@ -454,8 +533,11 @@ const styles = StyleSheet.create({
     width: 130,
     marginRight: 10,
     alignItems: 'center',
-    borderWidth: 1,
-    borderColor: colors.border,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 6,
+    elevation: 2,
   },
   placeEmoji: {
     fontSize: 28,

@@ -6,6 +6,7 @@ import { colors } from '../constants/colors';
 import { fonts } from '../constants/fonts';
 import { useAuthStore } from '../store/useAuthStore';
 import Svg, { Circle, Path } from 'react-native-svg';
+import { Car } from 'lucide-react-native';
 
 function LightningBolt() {
   return (
@@ -65,7 +66,7 @@ function FloatingCar({ delay, startY, startX }: { delay: number; startY: number;
         },
       ]}
     >
-      <Text style={styles.carEmoji}>🚗</Text>
+      <Car size={36} color={colors.textSecondary} opacity={0.5} />
     </Animated.View>
   );
 }
@@ -76,6 +77,8 @@ export default function SplashScreenPage() {
   const scaleAnim = useRef(new Animated.Value(0.5)).current;
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const hasHydrated = useAuthStore((s) => s._hasHydrated);
+  const firebaseUid = useAuthStore((s) => s.firebaseUid);
+  const fetchUserProfile = useAuthStore((s) => s.fetchUserProfile);
 
   useEffect(() => {
     Animated.parallel([
@@ -93,19 +96,37 @@ export default function SplashScreenPage() {
   }, []);
 
   useEffect(() => {
-    // Wait for both the splash animation and store hydration
     if (!hasHydrated) return;
 
-    const timer = setTimeout(() => {
-      if (isAuthenticated) {
-        router.replace('/(tabs)');
-      } else {
-        router.replace('/(auth)/login');
+    let active = true;
+
+    async function loadData() {
+      if (isAuthenticated && firebaseUid) {
+        try {
+          await fetchUserProfile(firebaseUid);
+        } catch (e) {
+          console.error('[Splash] Failed to fetch user profile:', e);
+        }
       }
+      
+      if (active) {
+        if (isAuthenticated) {
+          router.replace('/(tabs)');
+        } else {
+          router.replace('/(auth)/login');
+        }
+      }
+    }
+
+    const timer = setTimeout(() => {
+      loadData();
     }, 2500);
 
-    return () => clearTimeout(timer);
-  }, [hasHydrated, isAuthenticated]);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [hasHydrated, isAuthenticated, firebaseUid]);
 
   return (
     <SafeAreaView style={styles.container}>
@@ -168,7 +189,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
   },
   carEmoji: {
-    fontSize: 36,
+    // Replaced with vector icon
   },
   bottomGlow: {
     position: 'absolute',

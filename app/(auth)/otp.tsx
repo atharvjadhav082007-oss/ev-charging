@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors } from '../../constants/colors';
 import { fonts } from '../../constants/fonts';
 import { verifyOtp } from '../../firebase/auth';
+import { upsertUserProfile } from '../../firebase/db';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useVehicleStore } from '../../store/useVehicleStore';
 
@@ -58,16 +59,30 @@ export default function OtpScreen() {
     setLoading(true);
     setError('');
     const user = await verifyOtp(otpString);
-    setLoading(false);
     if (user) {
-      login(phone || '+91 98765 43210', user.uid);
-      // If user already has a vehicle (returning user), go straight to tabs
-      if (vehicles.length > 0) {
+      // Upsert user profile in Firestore on every login
+      await upsertUserProfile(user.uid, {
+        phone: phone || '+91 98765 43210',
+        authProvider: 'phone',
+        verified: true,
+      });
+
+      // Fetch user profile from Firestore
+      const fetchUserProfile = useAuthStore.getState().fetchUserProfile;
+      const profile = await fetchUserProfile(user.uid);
+      
+      login(phone || '+91 98765 43210', user.uid, 'phone');
+      setLoading(false);
+
+      if (profile && profile.onboardingComplete && profile.vehicles?.length > 0) {
+        const addVehicle = useVehicleStore.getState().addVehicle;
+        addVehicle(profile.vehicles[0]);
         router.replace('/(tabs)');
       } else {
         router.push('/(auth)/onboarding-vehicle');
       }
     } else {
+      setLoading(false);
       setError('Invalid OTP. Please try again.');
       setOtp(['', '', '', '', '', '']);
       inputRefs.current[0]?.focus();

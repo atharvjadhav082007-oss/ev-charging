@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors } from '../../constants/colors';
 import { fonts } from '../../constants/fonts';
 import { savingsData, heatmapData, heatmapDays, heatmapTimes } from '../../data/dummyData';
+import { Heart, TreePine } from 'lucide-react-native';
 import BarChart from '../../components/charts/BarChart';
 import AreaChart from '../../components/charts/AreaChart';
 import PieChart from '../../components/charts/PieChart';
@@ -27,7 +28,10 @@ export default function StatsScreen() {
         {/* Savings Card */}
         <View style={styles.savingsCard}>
           <View style={styles.savingsHeader}>
-            <Text style={styles.savingsTitle}>💚 Your Impact</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
+              <Heart size={16} color={colors.accentGreen} style={{ marginRight: 6 }} />
+              <Text style={styles.savingsTitle}>Your Impact</Text>
+            </View>
           </View>
           <View style={styles.savingsRow}>
             <View style={styles.savingsItem}>
@@ -41,7 +45,10 @@ export default function StatsScreen() {
             </View>
             <View style={styles.savingsDivider} />
             <View style={styles.savingsItem}>
-              <Text style={styles.savingsValue}>🌳 {savingsData.treesEquivalent}</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
+                <TreePine size={20} color={colors.accentGreen} style={{ marginRight: 6 }} />
+                <Text style={styles.savingsValue}>{savingsData.treesEquivalent}</Text>
+              </View>
               <Text style={styles.savingsLabel}>Trees Equiv.</Text>
             </View>
           </View>
