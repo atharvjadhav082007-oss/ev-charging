@@ -4,6 +4,7 @@ import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors } from '../constants/colors';
 import { fonts } from '../constants/fonts';
+import { useAuthStore } from '../store/useAuthStore';
 import Svg, { Circle, Path } from 'react-native-svg';
 
 function LightningBolt() {
@@ -73,6 +74,8 @@ export default function SplashScreenPage() {
   const router = useRouter();
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const scaleAnim = useRef(new Animated.Value(0.5)).current;
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const hasHydrated = useAuthStore((s) => s._hasHydrated);
 
   useEffect(() => {
     Animated.parallel([
@@ -87,13 +90,22 @@ export default function SplashScreenPage() {
         useNativeDriver: true,
       }),
     ]).start();
+  }, []);
+
+  useEffect(() => {
+    // Wait for both the splash animation and store hydration
+    if (!hasHydrated) return;
 
     const timer = setTimeout(() => {
-      router.replace('/(auth)/login');
+      if (isAuthenticated) {
+        router.replace('/(tabs)');
+      } else {
+        router.replace('/(auth)/login');
+      }
     }, 2500);
 
     return () => clearTimeout(timer);
-  }, []);
+  }, [hasHydrated, isAuthenticated]);
 
   return (
     <SafeAreaView style={styles.container}>

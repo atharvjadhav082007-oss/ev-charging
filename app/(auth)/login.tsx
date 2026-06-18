@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors } from '../../constants/colors';
 import { fonts } from '../../constants/fonts';
 import { useAuthStore } from '../../store/useAuthStore';
-import { sendOtp } from '../../firebase/auth';
+import { sendOtp, initRecaptcha } from '../../firebase/auth';
 
 function FloatingIcon({ emoji, delay, x, y }: { emoji: string; delay: number; x: number; y: number }) {
   const translateY = useRef(new Animated.Value(0)).current;
@@ -29,18 +29,36 @@ function FloatingIcon({ emoji, delay, x, y }: { emoji: string; delay: number; x:
 export default function LoginScreen() {
   const [phone, setPhone] = useState('');
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
   const router = useRouter();
   const setPhoneStore = useAuthStore(s => s.setPhone);
   const isValid = phone.length === 10;
 
+  const setConfirmationResult = useAuthStore(s => s.setConfirmationResult);
+
+  // Initialize invisible reCAPTCHA on mount (web only)
+  useEffect(() => {
+    initRecaptcha();
+  }, []);
+
   const handleSendOtp = async () => {
     if (!isValid) return;
     setLoading(true);
-    const fullPhone = `+91${phone}`;
-    setPhoneStore(fullPhone);
-    await sendOtp(fullPhone);
-    setLoading(false);
-    router.push({ pathname: '/(auth)/otp', params: { phone: fullPhone } });
+    setError('');
+    try {
+      const fullPhone = `+91${phone}`;
+      setPhoneStore(fullPhone);
+      
+      const confirmationResult = await sendOtp(fullPhone);
+      setConfirmationResult(confirmationResult);
+      
+      setLoading(false);
+      router.push({ pathname: '/(auth)/otp', params: { phone: fullPhone } });
+    } catch (err: any) {
+      setLoading(false);
+      const message = err?.message || 'Failed to send OTP. Please try again.';
+      setError(message);
+    }
   };
 
   return (
@@ -48,6 +66,11 @@ export default function LoginScreen() {
       <FloatingIcon emoji="🚗" delay={0} x={30} y={80} />
       <FloatingIcon emoji="⚡" delay={600} x={290} y={150} />
       <FloatingIcon emoji="🔋" delay={1200} x={50} y={600} />
+
+      {/* Invisible reCAPTCHA container for Firebase Phone Auth (web only) */}
+      {Platform.OS === 'web' && (
+        <View nativeID="recaptcha-container" style={styles.recaptchaContainer} />
+      )}
 
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -73,9 +96,16 @@ export default function LoginScreen() {
               keyboardType="number-pad"
               maxLength={10}
               value={phone}
-              onChangeText={setPhone}
+              onChangeText={(text) => {
+                setPhone(text);
+                if (error) setError('');
+              }}
             />
           </View>
+
+          {error ? (
+            <Text style={styles.errorText}>{error}</Text>
+          ) : null}
 
           <Pressable
             onPress={handleSendOtp}
@@ -89,6 +119,27 @@ export default function LoginScreen() {
             <Text style={[styles.buttonText, (!isValid || loading) && styles.buttonTextDisabled]}>
               {loading ? 'Sending...' : 'Send OTP'}
             </Text>
+          </Pressable>
+
+          {Platform.OS !== 'web' && (
+            <Text style={styles.demoHint}>📱 Demo mode — any 6-digit OTP will work</Text>
+          )}
+
+          <View style={styles.dividerContainer}>
+            <View style={styles.dividerLine} />
+            <Text style={styles.dividerText}>or continue with</Text>
+            <View style={styles.dividerLine} />
+          </View>
+
+          <Pressable
+            onPress={() => {}}
+            style={({ pressed }) => [
+              styles.googleButton,
+              pressed && styles.buttonPressed,
+            ]}
+          >
+            <Text style={styles.googleIcon}>G</Text>
+            <Text style={styles.googleButtonText}>Continue with Google</Text>
           </Pressable>
 
           <Text style={styles.terms}>
@@ -208,6 +259,44 @@ const styles = StyleSheet.create({
   buttonTextDisabled: {
     color: colors.bgPrimary,
   },
+  dividerContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 20,
+  },
+  dividerLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: colors.border,
+  },
+  dividerText: {
+    fontFamily: fonts.dmSans.regular,
+    fontSize: 13,
+    color: colors.textSecondary,
+    paddingHorizontal: 12,
+  },
+  googleButton: {
+    flexDirection: 'row',
+    backgroundColor: colors.cardAlt,
+    borderRadius: 30,
+    paddingVertical: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 24,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  googleIcon: {
+    fontFamily: fonts.sora.bold,
+    fontSize: 18,
+    color: '#DB4437',
+    marginRight: 10,
+  },
+  googleButtonText: {
+    fontFamily: fonts.sora.semiBold,
+    fontSize: 15,
+    color: colors.textPrimary,
+  },
   terms: {
     fontFamily: fonts.dmSans.regular,
     fontSize: 12,
@@ -221,5 +310,25 @@ const styles = StyleSheet.create({
   floatingIcon: {
     position: 'absolute',
     zIndex: -1,
+  },
+  errorText: {
+    fontFamily: fonts.dmSans.regular,
+    fontSize: 12,
+    color: colors.error,
+    marginBottom: 12,
+    marginTop: -4,
+  },
+  demoHint: {
+    fontFamily: fonts.dmSans.regular,
+    fontSize: 12,
+    color: colors.textSecondary,
+    textAlign: 'center',
+    marginBottom: 16,
+  },
+  recaptchaContainer: {
+    position: 'absolute',
+    bottom: 0,
+    opacity: 0,
+    height: 0,
   },
 });

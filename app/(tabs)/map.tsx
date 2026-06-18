@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, Pressable, Dimensions, ActivityIndicator, Alert, TextInput } from 'react-native';
+import { View, Text, StyleSheet, Pressable, Dimensions, ActivityIndicator, Alert, TextInput, Platform } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import MapView, { Marker, PROVIDER_GOOGLE } from '../../components/Map';
@@ -166,7 +166,17 @@ export default function MapScreen() {
     try {
       setIsSearching(true);
       const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(searchQuery)}`;
-      const response = await fetch(url);
+      const response = await fetch(url, {
+        headers: {
+          'User-Agent': 'ChargeGoApp/1.0.0 (contact@chargego.com)',
+          'Accept': 'application/json'
+        }
+      });
+
+      if (!response.ok) {
+        throw new Error(`HTTP error! status: ${response.status}`);
+      }
+
       const data = await response.json();
       
       if (data && data.length > 0) {
@@ -228,38 +238,32 @@ export default function MapScreen() {
       {/* Real Map Area */}
       <View style={styles.mapArea}>
         <MapView
-          style={styles.map}
-          customMapStyle={mapDarkStyle}
+          provider={Platform.OS === 'android' ? PROVIDER_GOOGLE : undefined}
+          style={[StyleSheet.absoluteFill, { width: '100%', height: '100%' }]}
           showsUserLocation={true}
           showsMyLocationButton={true}
           initialRegion={initialRegion}
+          userLocation={userLocation}
           region={userLocation ? {
             latitude: userLocation.lat,
             longitude: userLocation.lng,
             latitudeDelta: 0.1,
             longitudeDelta: 0.1,
           } : undefined}
-          onPress={() => setSelectedStation(null)} // Deselect station when tapping empty map
-        >
-          {!isLoading && stationList.map((station) => (
-            <Marker
-              key={station.id}
-              coordinate={{ latitude: station.lat, longitude: station.lng }}
-              onPress={(e: any) => {
-                if (e && e.stopPropagation) e.stopPropagation();
-                setSelectedStation(station);
-              }}
-            >
-              <View style={[
-                styles.markerDot,
-                { backgroundColor: station.status === 'Available' ? colors.accentGreen : colors.accentOrange },
-                selectedStation?.id === station.id && styles.markerDotSelected,
-              ]}>
-                <Text style={styles.markerIcon}>⚡</Text>
-              </View>
-            </Marker>
-          ))}
-        </MapView>
+          markers={stationList.map(s => ({
+            id: s.id,
+            lat: s.lat,
+            lng: s.lng,
+            color: s.status === 'Available' ? '#00FF88' : '#FF6B00',
+            status: s.status,
+            name: s.name,
+          }))}
+          onMarkerPress={(id: string) => {
+            const station = stationList.find(s => s.id === id);
+            if (station) setSelectedStation(station);
+          }}
+          onPress={() => setSelectedStation(null)}
+        />
 
         {isLoading && (
           <View style={styles.loadingContainer}>

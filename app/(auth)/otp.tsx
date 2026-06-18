@@ -6,13 +6,16 @@ import { colors } from '../../constants/colors';
 import { fonts } from '../../constants/fonts';
 import { verifyOtp } from '../../firebase/auth';
 import { useAuthStore } from '../../store/useAuthStore';
+import { useVehicleStore } from '../../store/useVehicleStore';
 
 export default function OtpScreen() {
   const router = useRouter();
   const { phone } = useLocalSearchParams<{ phone: string }>();
   const login = useAuthStore(s => s.login);
+  const vehicles = useVehicleStore(s => s.vehicles);
   const [otp, setOtp] = useState(['', '', '', '', '', '']);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
   const [countdown, setCountdown] = useState(45);
   const [canResend, setCanResend] = useState(false);
   const inputRefs = useRef<(TextInput | null)[]>([]);
@@ -53,17 +56,28 @@ export default function OtpScreen() {
     const otpString = otp.join('');
     if (otpString.length !== 6) return;
     setLoading(true);
-    const success = await verifyOtp(otpString);
+    setError('');
+    const user = await verifyOtp(otpString);
     setLoading(false);
-    if (success) {
-      login(phone || '+91 98765 43210');
-      router.push('/(auth)/onboarding-vehicle');
+    if (user) {
+      login(phone || '+91 98765 43210', user.uid);
+      // If user already has a vehicle (returning user), go straight to tabs
+      if (vehicles.length > 0) {
+        router.replace('/(tabs)');
+      } else {
+        router.push('/(auth)/onboarding-vehicle');
+      }
+    } else {
+      setError('Invalid OTP. Please try again.');
+      setOtp(['', '', '', '', '', '']);
+      inputRefs.current[0]?.focus();
     }
   };
 
   const handleResend = () => {
     setCountdown(45);
     setCanResend(false);
+    setError('');
     setOtp(['', '', '', '', '', '']);
     inputRefs.current[0]?.focus();
   };
@@ -110,6 +124,10 @@ export default function OtpScreen() {
             />
           ))}
         </View>
+
+        {error ? (
+          <Text style={styles.errorText}>{error}</Text>
+        ) : null}
 
         <View style={styles.resendRow}>
           {canResend ? (
@@ -201,6 +219,13 @@ const styles = StyleSheet.create({
   resendRow: {
     alignItems: 'center',
     marginBottom: 36,
+  },
+  errorText: {
+    fontFamily: fonts.dmSans.regular,
+    fontSize: 13,
+    color: colors.error,
+    textAlign: 'center',
+    marginBottom: 16,
   },
   resendTimer: {
     fontFamily: fonts.dmSans.regular,
