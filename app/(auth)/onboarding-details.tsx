@@ -47,16 +47,6 @@ export default function OnboardingDetailsScreen() {
     }
   };
 
-  const validateEmail = (text: string) => {
-    setEmail(text);
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (text.trim().length > 0 && !emailRegex.test(text.trim())) {
-      setEmailError('Invalid email format');
-    } else {
-      setEmailError('');
-    }
-  };
-
   const validateRto = (text: string) => {
     const formatted = text.toUpperCase();
     setRto(formatted);
@@ -151,7 +141,6 @@ export default function OnboardingDetailsScreen() {
         {emailError ? (
           <Text style={[styles.errorText, { marginTop: -4, marginBottom: 12 }]}>{emailError}</Text>
         ) : null}
-
 
         {/* Brand Dropdown */}
         <Dropdown
