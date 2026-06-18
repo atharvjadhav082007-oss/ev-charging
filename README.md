@@ -9,7 +9,7 @@ ChargeGo is a premium, feature-rich EV Charging Slot Booking mobile application 
 ### 🔐 1. Authentication & Onboarding
 - **Phone Auth Simulation:** Smooth mobile number input with interactive OTP verification.
 - **Tailored Onboarding:** User registration with name, email, and location.
-- **Vehicle Profile Creation:** Select vehicle brand and model (e.g., Tata Nexon EV, MG ZS EV, Ola S1 Pro) to automatically populate matching connector configurations.
+- **Vehicle Profile Creation:** Select vehicle brand and model from a comprehensive, built-in Indian EV database (e.g., Tata Nexon EV, MG ZS EV, Ola S1 Pro) to automatically populate battery capacities and matching connector configurations.
 
 ### 📊 2. Dashboard
 - **Quick Statistics:** Quick access to total power consumed, wallet balance, and active session statuses.
@@ -36,6 +36,10 @@ ChargeGo is a premium, feature-rich EV Charging Slot Booking mobile application 
   - **Area Chart:** Weekly and monthly energy consumption trends (kWh).
   - **Bar Chart:** Cost distributions per charging session.
   - **Pie Chart:** Breakdown of charging sessions by connector type used.
+
+### 👤 7. Profile & Wallet Management
+- **Vehicle Garage:** Add, manage, and switch between multiple electric vehicles in your profile.
+- **Payment Methods:** Securely add and manage credit/debit cards and other payment methods for seamless charging payments.
 
 ---
 
@@ -119,6 +123,7 @@ chargeGo/
 ├── app/                  # Expo Router paths and tab configurations
 │   ├── (auth)/           # Onboarding, Login, OTP, and Vehicle selection screens
 │   ├── (tabs)/           # Dashboard, Map, Trips, Statistics, and Profile tabs
+│   ├── profile/          # Vehicle management, payment methods, and profile settings
 │   └── station/          # Details, Slot Booking, Session Tracker, and Success states
 ├── components/           # Reusable UI components
 │   ├── booking/          # Time grids, date strips, and summary components
