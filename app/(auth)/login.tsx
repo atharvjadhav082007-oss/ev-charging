@@ -4,10 +4,11 @@ import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as WebBrowser from 'expo-web-browser';
 import * as Google from 'expo-auth-session/providers/google';
+import { makeRedirectUri } from 'expo-auth-session';
 import { colors } from '../../constants/colors';
 import { fonts } from '../../constants/fonts';
 import { useAuthStore } from '../../store/useAuthStore';
-import { sendOtp, initRecaptcha, signInWithGoogleIdToken, signInWithGoogleWeb } from '../../firebase/auth';
+import { sendOtp, initRecaptcha, handleGoogleMobileResponse, signInWithGoogleWeb } from '../../firebase/auth';
 import { upsertUserProfile, getUserProfile } from '../../firebase/db';
 import { useVehicleStore } from '../../store/useVehicleStore';
 
@@ -46,22 +47,46 @@ export default function LoginScreen() {
 
   const setConfirmationResult = useAuthStore(s => s.setConfirmationResult);
 
-  // Google OAuth configuration
-  const [request, response, promptAsync] = Google.useIdTokenAuthRequest({
-    webClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || undefined,
-    iosClientId: process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID || process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || undefined,
-    androidClientId: process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID || process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || undefined,
+  // Build the redirect URI for Expo Go (uses auth.expo.io proxy)
+  const redirectUri = makeRedirectUri({
+    scheme: 'chargego',
+    // In Expo Go, this uses the Expo proxy: https://auth.expo.io/@atharvjadhav/chargeGo
+    // In dev builds, this uses the app's scheme: chargego://
   });
 
-  // Handle Google OAuth response
+  console.log('[Login] OAuth redirect URI:', redirectUri);
+
+  // Google OAuth configuration — useIdTokenAuthRequest returns an id_token
+  // which is exactly what Firebase needs for signInWithCredential
+  const [request, response, promptAsync] = Google.useIdTokenAuthRequest(
+    {
+      webClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || undefined,
+      iosClientId: process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID || process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || undefined,
+      androidClientId: process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID || process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || undefined,
+      scopes: ['openid', 'profile', 'email'],
+    },
+    {
+      // Pass redirect URI options as the second argument
+      scheme: 'chargego',
+    }
+  );
+
+  // Handle Google OAuth response when it comes back
   useEffect(() => {
-    if (response?.type === 'success') {
-      handleGoogleSuccess(response);
-    } else if (response?.type === 'error') {
+    if (!response) return;
+
+    console.log('[Login] Google OAuth response type:', response.type);
+
+    if (response.type === 'success') {
+      handleGoogleAuthResponse(response);
+    } else if (response.type === 'error') {
       setGoogleLoading(false);
-      setError('Google sign-in failed. Please try again.');
-    } else if (response?.type === 'dismiss' || response?.type === 'cancel') {
+      const errorMsg = (response as any)?.error?.message || 'Google sign-in failed';
+      console.error('[Login] Google OAuth error:', errorMsg);
+      setError(`Google sign-in failed: ${errorMsg}`);
+    } else if (response.type === 'dismiss' || response.type === 'cancel') {
       // User cancelled — silently reset, no error toast
+      console.log('[Login] Google OAuth dismissed/cancelled by user');
       setGoogleLoading(false);
     }
   }, [response]);
@@ -71,6 +96,10 @@ export default function LoginScreen() {
     initRecaptcha();
   }, []);
 
+  /**
+   * After successful Firebase sign-in (Google), upsert the profile
+   * and navigate to the appropriate screen.
+   */
   const handleGoogleSuccessWithUser = async (firebaseUser: any) => {
     // Upsert user profile in Firestore
     const displayName = firebaseUser.displayName || '';
@@ -116,35 +145,45 @@ export default function LoginScreen() {
     }
   };
 
-  const handleGoogleSuccess = async (response: any) => {
+  /**
+   * Process the Google OAuth response from expo-auth-session (mobile).
+   * Extracts the id_token and signs into Firebase.
+   */
+  const handleGoogleAuthResponse = async (oauthResponse: any) => {
     try {
       setGoogleLoading(true);
       setError('');
 
-      // Extract id_token from the response
-      const idToken = response.authentication?.idToken
-        || response.params?.id_token;
-
-      if (!idToken) {
-        setError('Failed to get Google credentials. Please try again.');
-        setGoogleLoading(false);
-        return;
-      }
-
-      // Sign into Firebase with the Google ID token
-      const firebaseUser = await signInWithGoogleIdToken(idToken);
+      // Use the centralized handler from firebase/auth.ts
+      const firebaseUser = await handleGoogleMobileResponse(oauthResponse);
       await handleGoogleSuccessWithUser(firebaseUser);
     } catch (err: any) {
       setGoogleLoading(false);
+
+      if (err?.message === 'CANCELLED') {
+        // User cancelled — no error shown
+        return;
+      }
+
       const message = err?.message || 'Google sign-in failed. Please try again.';
+      console.error('[Login] Google sign-in error:', message);
       setError(message);
     }
   };
 
+  /**
+   * Main Google sign-in button handler.
+   * - Web: uses Firebase popup flow directly
+   * - Mobile: uses expo-auth-session → Google OAuth → Firebase credential
+   */
   const handleGoogleSignIn = async () => {
+    // Prevent double-tap
+    if (googleLoading) return;
+
     setGoogleLoading(true);
     setError('');
 
+    // ── WEB: Use Firebase popup (most reliable for web) ──
     if (Platform.OS === 'web') {
       try {
         const firebaseUser = await signInWithGoogleWeb();
@@ -162,19 +201,46 @@ export default function LoginScreen() {
       return;
     }
 
+    // ── MOBILE: Use expo-auth-session ──
     if (!process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID) {
       Alert.alert(
         'Setup Required',
-        'Google Sign-In requires OAuth Client IDs to be configured. Please add EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID to your .env file.\n\nFor now, use Phone Number sign-in.',
+        'Google Sign-In requires an OAuth Web Client ID.\n\n' +
+        'Please add EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID to your .env file.\n\n' +
+        'You can find this in Google Cloud Console → APIs & Services → Credentials → OAuth 2.0 Client IDs.\n\n' +
+        'For now, use Phone Number sign-in.',
         [{ text: 'OK' }]
       );
       setGoogleLoading(false);
       return;
     }
-    try {
-      await promptAsync();
-    } catch (err) {
+
+    if (!request) {
+      console.error('[Login] Google auth request is not ready yet');
+      setError('Google Sign-In is still loading. Please try again in a moment.');
       setGoogleLoading(false);
+      return;
+    }
+
+    try {
+      console.log('[Login] Starting Google OAuth flow...');
+      console.log('[Login] Redirect URI:', redirectUri);
+      console.log('[Login] Web Client ID:', process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.substring(0, 20) + '...');
+
+      // promptAsync opens the browser for Google OAuth
+      // The response will be handled by the useEffect above
+      const result = await promptAsync();
+      console.log('[Login] promptAsync returned:', result?.type);
+
+      // If promptAsync itself returned an immediate result (not going through useEffect)
+      if (result?.type === 'dismiss' || result?.type === 'cancel') {
+        setGoogleLoading(false);
+      }
+      // 'success' and 'error' types are handled by the useEffect watching `response`
+    } catch (err: any) {
+      setGoogleLoading(false);
+      console.error('[Login] promptAsync error:', err?.message || err);
+      setError('Failed to open Google Sign-In. Please try again.');
     }
   };
 

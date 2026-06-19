@@ -121,6 +121,51 @@ export const signInWithGoogleIdToken = async (idToken: string): Promise<User> =>
 };
 
 /**
+ * Sign in with Google on mobile (Expo Go compatible).
+ * 
+ * This uses the expo-auth-session response object directly.
+ * The caller (login.tsx) drives the OAuth flow via Google.useAuthRequest()
+ * and passes the successful response here.
+ * 
+ * Flow:
+ *   1. login.tsx calls promptAsync() → opens Google consent screen
+ *   2. Google redirects back with auth code → expo-auth-session exchanges for tokens
+ *   3. This function receives the id_token and signs into Firebase
+ */
+export const handleGoogleMobileResponse = async (response: any): Promise<User> => {
+  console.log('[Auth] Processing Google mobile response, type:', response?.type);
+
+  if (response?.type !== 'success') {
+    if (response?.type === 'dismiss' || response?.type === 'cancel') {
+      throw new Error('CANCELLED');
+    }
+    const errorMsg = response?.error?.message || response?.error || 'Google sign-in failed';
+    console.error('[Auth] Google OAuth error:', errorMsg);
+    throw new Error(String(errorMsg));
+  }
+
+  // Extract the id_token — expo-auth-session puts it in different places
+  // depending on the response type and auth flow used
+  const idToken =
+    response.authentication?.idToken ||    // From useIdTokenAuthRequest
+    response.params?.id_token ||           // From URL params
+    null;
+
+  console.log('[Auth] ID token extracted:', idToken ? `${idToken.substring(0, 20)}...` : 'NULL');
+
+  if (!idToken) {
+    console.error('[Auth] Full response object:', JSON.stringify(response, null, 2));
+    throw new Error(
+      'No ID token received from Google. This usually means the OAuth client is misconfigured. ' +
+      'Check that EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID in .env matches a valid Web Client ID in Google Cloud Console.'
+    );
+  }
+
+  // Use the shared Firebase credential handler
+  return signInWithGoogleIdToken(idToken);
+};
+
+/**
  * Send OTP to the given phone number.
  * - On WEB: uses real Firebase signInWithPhoneNumber with reCAPTCHA (real SMS)
  * - On MOBILE (Expo Go): uses Firebase REST API to send a real SMS
