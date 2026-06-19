@@ -40,3 +40,11 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Log files
+logcat.txt
+logcat_cmd.txt
+
+# Firebase service files (contains credentials)
+google-services.json
+GoogleService-Info.plist
