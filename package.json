@@ -52,7 +52,10 @@
     "start": "expo start",
     "android": "expo start --android",
     "ios": "expo start --ios",
-    "web": "expo start --web"
+    "web": "expo start --web",
+    "test": "tsc --ignoreConfig --ignoreDeprecations 6.0 --strict --module commonjs --target es2022 --moduleResolution node --esModuleInterop --skipLibCheck --outDir .test-dist lib/__tests__/node-types.d.ts lib/__tests__/chargeGoLogic.test.ts && node --test .test-dist/lib/__tests__/chargeGoLogic.test.js",
+    "seed:demo": "node scripts/seedDemo.mjs",
+    "seed:clear": "node scripts/seedDemo.mjs clear"
   },
   "private": true,
   "overrides": {

@@ -6,6 +6,7 @@ import { colors } from '../../constants/colors';
 import { fonts } from '../../constants/fonts';
 import { Zap, MapPin, Star, Utensils, Coffee, TreePine, ShoppingBag } from 'lucide-react-native';
 import { useAuthStore } from '../../store/useAuthStore';
+import { fetchOverpassNearbyPOIs } from '../../services/overpass';
 
 interface FetchedPlace {
   id: string;
@@ -15,22 +16,6 @@ interface FetchedPlace {
   rating?: number;
   lat: number;
   lng: number;
-}
-
-// ─── Haversine formula ────────────────────────────────────
-function haversineDistance(lat1: number, lon1: number, lat2: number, lon2: number): number {
-  const R = 6371; // km
-  const dLat = (lat2 - lat1) * (Math.PI / 180);
-  const dLon = (lon2 - lon1) * (Math.PI / 180);
-  const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos(lat1 * (Math.PI / 180)) * Math.cos(lat2 * (Math.PI / 180)) *
-    Math.sin(dLon / 2) * Math.sin(dLon / 2);
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-
-function formatDistance(km: number): string {
-  if (km < 1) return `${Math.round(km * 1000)} m`;
-  return `${km.toFixed(1)} km`;
 }
 
 function renderPlaceIcon(types: string[]) {
@@ -81,72 +66,16 @@ export default function ExternalStationScreen() {
   }, [stationLat, stationLng]);
 
   const fetchNearbyPOIs = async () => {
-    if (!stationLat || !stationLng) return;
-
-    const apiKey = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY;
-    if (!apiKey) {
+    if (!stationLat || !stationLng) {
       setLoadingPlaces(false);
       return;
     }
 
     try {
-      const response = await fetch(
-        'https://places.googleapis.com/v1/places:searchNearby',
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Goog-Api-Key': apiKey,
-            'X-Goog-FieldMask': 'places.displayName,places.types,places.rating,places.location',
-          },
-          body: JSON.stringify({
-            includedTypes: ['restaurant', 'park', 'cafe', 'shopping_mall', 'tourist_attraction'],
-            maxResultCount: 15,
-            locationRestriction: {
-              circle: {
-                center: { latitude: stationLat, longitude: stationLng },
-                radius: 1000.0, // 1km radius
-              },
-            },
-            rankPreference: 'DISTANCE',
-          }),
-        }
-      );
-
-      if (!response.ok) {
-        setLoadingPlaces(false);
-        return;
-      }
-
-      const data = await response.json();
-      if (!data.places) {
-        setLoadingPlaces(false);
-        return;
-      }
-
-      const places: FetchedPlace[] = data.places.map((place: any, index: number) => {
-        const placeLat = place.location?.latitude || 0;
-        const placeLng = place.location?.longitude || 0;
-        const distKm = haversineDistance(stationLat, stationLng, placeLat, placeLng);
-
-        return {
-          id: `poi-${index}`,
-          name: place.displayName?.text || 'Unknown Place',
-          types: place.types || [],
-          distance: formatDistance(distKm),
-          rating: place.rating,
-          lat: placeLat,
-          lng: placeLng,
-        };
-      });
-
-      setNearbyPlaces(places.sort((a, b) => {
-        const distA = parseFloat(a.distance.replace(/[^0-9.]/g, ''));
-        const distB = parseFloat(b.distance.replace(/[^0-9.]/g, ''));
-        return distA - distB;
-      }));
+      const places = await fetchOverpassNearbyPOIs(stationLat, stationLng, 1000, 15);
+      setNearbyPlaces(places);
     } catch (error) {
-      console.warn('[Places] POI fetch error:', error);
+      console.warn('[Overpass] POI fetch error:', error);
     } finally {
       setLoadingPlaces(false);
     }
@@ -233,7 +162,7 @@ export default function ExternalStationScreen() {
 
         <View style={styles.infoBox}>
           <Text style={styles.infoText}>
-            This station was discovered via Google Places and is not currently available for direct booking through ChargeGo.
+            This station was discovered via OpenStreetMap and is not currently available for direct booking through ChargeGo.
           </Text>
         </View>
 

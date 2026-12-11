@@ -26,9 +26,10 @@ export default function PaymentMethodsScreen() {
         <View style={{ width: 24 }} /> {/* Empty view for balance */}
       </View>
 
+      
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <Text style={styles.sectionTitle}>Add a new payment method</Text>
-        
+      
         {paymentOptions.map((option) => {
           const isCard = option.id === 'debit' || option.id === 'credit';
           return (

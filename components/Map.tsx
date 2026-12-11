@@ -163,7 +163,6 @@ export default function NativeMap({
 
   // Inject markers whenever the list changes
   useEffect(() => {
-    if (markers.length === 0) return;
     if (mapReady.current) {
       inject(`window.setMarkers(${JSON.stringify(markers)});`);
     } else {
@@ -186,8 +185,9 @@ export default function NativeMap({
     <WebView
       ref={webviewRef}
       style={[styles.map, style]}
+      originWhitelist={['*']}
       source={{ html: BASE_HTML }}
-      onLoad={handleLoad}
+      onLoadEnd={handleLoad}
       onMessage={handleMessage}
       javaScriptEnabled
       domStorageEnabled

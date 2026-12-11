@@ -1,9 +1,13 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import Svg, { Path, G } from 'react-native-svg';
+import Svg, { Path, G, Circle } from 'react-native-svg';
 import { colors } from '../../constants/colors';
 import { fonts } from '../../constants/fonts';
-import { networkUsageData } from '../../data/dummyData';
+import type { NetworkShare } from '../../lib/impact';
+
+interface PieChartProps {
+  data: NetworkShare[];
+}
 
 function polarToCartesian(cx: number, cy: number, r: number, angle: number) {
   const rad = ((angle - 90) * Math.PI) / 180;
@@ -20,15 +24,17 @@ function describeArc(cx: number, cy: number, r: number, startAngle: number, endA
   return `M ${start.x} ${start.y} A ${r} ${r} 0 ${largeArcFlag} 0 ${end.x} ${end.y} L ${cx} ${cy} Z`;
 }
 
-export default function PieChart() {
+export default function PieChart({ data }: PieChartProps) {
+  if (!data || data.length === 0) return null;
+
   const size = 180;
   const radius = 70;
   const cx = size / 2;
   const cy = size / 2;
 
   let currentAngle = 0;
-  const slices = networkUsageData.map((item) => {
-    const sliceAngle = (item.percentage / 100) * 360;
+  const slices = data.map((item) => {
+    const sliceAngle = Math.min(359.9, (item.percentage / 100) * 360);
     const path = describeArc(cx, cy, radius, currentAngle, currentAngle + sliceAngle);
     currentAngle += sliceAngle;
     return { ...item, path };
@@ -39,23 +45,28 @@ export default function PieChart() {
       <Text style={styles.title}>Network Usage</Text>
       <View style={styles.chartRow}>
         <Svg width={size} height={size}>
-          <G>
-            {slices.map((slice, i) => (
-              <Path key={i} d={slice.path} fill={slice.color} />
-            ))}
-          </G>
-          {/* Inner circle for donut */}
+          {data.length === 1 ? (
+            <Circle cx={cx} cy={cy} r={radius} fill={data[0].color} />
+          ) : (
+            <G>
+              {slices.map((slice, i) => (
+                <Path key={i} d={slice.path} fill={slice.color} />
+              ))}
+            </G>
+          )}
           <Path
             d={`M ${cx - 35} ${cy} A 35 35 0 1 1 ${cx + 35} ${cy} A 35 35 0 1 1 ${cx - 35} ${cy}`}
             fill={colors.cardAlt}
           />
         </Svg>
         <View style={styles.legend}>
-          {networkUsageData.map((item, i) => (
+          {data.map((item, i) => (
             <View key={i} style={styles.legendItem}>
               <View style={[styles.legendDot, { backgroundColor: item.color }]} />
-              <View>
-                <Text style={styles.legendLabel}>{item.network}</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.legendLabel} numberOfLines={1}>
+                  {item.network}
+                </Text>
                 <Text style={styles.legendValue}>{item.percentage}%</Text>
               </View>
             </View>

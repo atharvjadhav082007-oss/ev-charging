@@ -1,154 +1,64 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, StyleSheet, ScrollView, Pressable, FlatList, ActivityIndicator, Linking, Alert } from 'react-native';
+import React, { useState, useMemo } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  Pressable,
+  FlatList,
+  ActivityIndicator,
+  Modal,
+  TextInput,
+  Dimensions,
+} from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import * as Location from 'expo-location';
+import { Svg, Circle } from 'react-native-svg';
+import {
+  Zap,
+  MapPin,
+  Star,
+  MapPinOff,
+  PlugZap,
+  CornerUpRight,
+  Edit2,
+  Plus,
+  AlertTriangle,
+  Sparkles,
+  WifiOff,
+  Wind,
+} from 'lucide-react-native';
 import { colors } from '../../constants/colors';
 import { fonts } from '../../constants/fonts';
-import { stations as dummyStations, userProfile as fallbackUserProfile } from '../../data/dummyData';
-import { useBookingStore } from '../../store/useBookingStore';
+import { userProfile as fallbackUserProfile, type Station, type Vehicle } from '../../data/dummyData';
 import { useAuthStore } from '../../store/useAuthStore';
-import { Svg, Path, Circle } from 'react-native-svg';
-import { Hand, Zap, MapPin, Star, Car, Battery, IndianRupee, Map as MapIcon, FileText, BarChart3, MapPinOff, PlugZap, CornerUpRight, Edit2, Plus } from 'lucide-react-native';
-import { Modal, TextInput, Dimensions } from 'react-native';
-import { Vehicle } from '../../data/dummyData';
+import { useBatteryState } from '../../hooks/useBatteryState';
+import { useCachedBookings } from '../../hooks/useCachedBookings';
+import { useNearbyStations, type StationWithSource } from '../../hooks/useNearbyStations';
+import { recommendBestStations } from '../../lib/stationScoring';
+import { RESCUE_TRIGGER_BATTERY_PCT, normalizeVehicleCategory } from '../../lib/config';
+import RangeRescueModal from '../../components/rescue/RangeRescueModal';
 
 const { width: screenWidth } = Dimensions.get('window');
 
-// ─── Types ────────────────────────────────────────────────
-interface NearbyStation {
-  id: string;
-  name: string;
-  address: string;
-  distance: string;
-  distanceKm: number;
-  rating: number | null;
-  isOpen: boolean | null;
-  lat: number;
-  lng: number;
-  source: 'places' | 'local'; // 'places' = from Google, 'local' = from dummyData
-  localStationId?: string;    // if matched to a /stations doc
-}
-
-// ─── Haversine formula ────────────────────────────────────
-function haversineDistance(lat1: number, lon1: number, lat2: number, lon2: number): number {
-  const R = 6371; // km
-  const dLat = (lat2 - lat1) * (Math.PI / 180);
-  const dLon = (lon2 - lon1) * (Math.PI / 180);
-  const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos(lat1 * (Math.PI / 180)) * Math.cos(lat2 * (Math.PI / 180)) *
-    Math.sin(dLon / 2) * Math.sin(dLon / 2);
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-
-function formatDistance(km: number): string {
-  if (km < 1) return `${Math.round(km * 1000)} m`;
-  return `${km.toFixed(1)} km`;
-}
-
-// ─── Fetch real nearby stations from Google Places API ────
-async function fetchNearbyChargingStations(lat: number, lng: number): Promise<NearbyStation[]> {
-  const apiKey = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY;
-  if (!apiKey) {
-    console.warn('[Places] No API key — skipping Places API');
-    return [];
-  }
-
-  try {
-    const response = await fetch(
-      'https://places.googleapis.com/v1/places:searchNearby',
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Goog-Api-Key': apiKey,
-          'X-Goog-FieldMask': 'places.displayName,places.formattedAddress,places.location,places.rating,places.currentOpeningHours',
-        },
-        body: JSON.stringify({
-          includedTypes: ['electric_vehicle_charging_station'],
-          maxResultCount: 10,
-          locationRestriction: {
-            circle: {
-              center: { latitude: lat, longitude: lng },
-              radius: 10000.0, // 10km
-            },
-          },
-          rankPreference: 'DISTANCE',
-        }),
-      }
-    );
-
-    if (!response.ok) {
-      console.warn('[Places] API error:', response.status);
-      return [];
-    }
-
-    const data = await response.json();
-    if (!data.places || data.places.length === 0) return [];
-
-    return data.places.map((place: any, index: number) => {
-      const placeLat = place.location?.latitude || 0;
-      const placeLng = place.location?.longitude || 0;
-      const distKm = haversineDistance(lat, lng, placeLat, placeLng);
-
-      // Check if this place matches a local station by proximity (within 500m)
-      const matchedLocal = dummyStations.find(s => {
-        return haversineDistance(s.lat, s.lng, placeLat, placeLng) < 0.5;
-      });
-
-      return {
-        id: `places-${index}`,
-        name: place.displayName?.text || 'EV Charging Station',
-        address: place.formattedAddress || 'Unknown address',
-        distance: formatDistance(distKm),
-        distanceKm: distKm,
-        rating: place.rating || null,
-        isOpen: place.currentOpeningHours?.openNow ?? null,
-        lat: placeLat,
-        lng: placeLng,
-        source: 'places' as const,
-        localStationId: matchedLocal?.id,
-      };
-    }).sort((a: NearbyStation, b: NearbyStation) => a.distanceKm - b.distanceKm);
-  } catch (error) {
-    console.warn('[Places] Fetch error:', error);
-    return [];
-  }
-}
-
-// ─── Fallback: sort local dummy stations by real distance ──
-function getLocalStationsByDistance(lat: number, lng: number): NearbyStation[] {
-  return dummyStations
-    .map(station => {
-      const distKm = haversineDistance(lat, lng, station.lat, station.lng);
-      return {
-        id: station.id,
-        name: station.name,
-        address: station.address,
-        distance: formatDistance(distKm),
-        distanceKm: distKm,
-        rating: station.rating,
-        isOpen: station.is24x7 ? true : null,
-        lat: station.lat,
-        lng: station.lng,
-        source: 'local' as const,
-        localStationId: station.id,
-      };
-    })
-    .sort((a, b) => a.distanceKm - b.distanceKm)
-    .slice(0, 5);
-}
-
-// ─── Station Card Component ──────────────────────────────
-function NearbyStationCard({ station, onPress }: { station: NearbyStation; onPress: () => void }) {
+function NearbyStationCard({
+  station,
+  onPress,
+}: {
+  station: StationWithSource;
+  onPress: () => void;
+}) {
   return (
     <Pressable
       onPress={onPress}
-      style={({ pressed }) => [styles.stationCard, pressed && { opacity: 0.7, transform: [{ scale: 0.98 }] }]}
+      style={({ pressed }) => [
+        styles.stationCard,
+        pressed && { opacity: 0.7, transform: [{ scale: 0.98 }] },
+      ]}
     >
       <View style={styles.stationCardLeft}>
         <View style={styles.stationIconCircle}>
-          {station.source === 'local' ? (
+          {station.localStationId ? (
             <MapPin size={20} color={colors.textPrimary} />
           ) : (
             <Zap size={20} color={colors.textPrimary} />
@@ -156,22 +66,19 @@ function NearbyStationCard({ station, onPress }: { station: NearbyStation; onPre
         </View>
         <View style={styles.stationCardInfo}>
           <View style={styles.stationNameRow}>
-            <Text style={styles.stationCardName} numberOfLines={1}>{station.name}</Text>
-            {station.isOpen !== null && (
-              <View style={[styles.openPill, { backgroundColor: station.isOpen ? colors.accentGreen : colors.accentOrange }]}>
-                <Text style={styles.openText}>
-                  {station.isOpen ? 'Open' : 'Closed'}
-                </Text>
-              </View>
-            )}
-            {station.rating && (
+            <Text style={styles.stationCardName} numberOfLines={1}>
+              {station.name}
+            </Text>
+            {station.rating > 0 && (
               <View style={styles.ratingPill}>
                 <Star size={10} color="#FFFFFF" fill="#FFFFFF" style={{ marginRight: 4 }} />
                 <Text style={styles.ratingText}>{station.rating.toFixed(1)}</Text>
               </View>
             )}
           </View>
-          <Text style={styles.stationCardAddress} numberOfLines={2}>{station.address}</Text>
+          <Text style={styles.stationCardAddress} numberOfLines={2}>
+            {station.address}
+          </Text>
         </View>
       </View>
       <View style={styles.stationCardRight}>
@@ -186,91 +93,121 @@ function NearbyStationCard({ station, onPress }: { station: NearbyStation; onPre
   );
 }
 
-// ─── Vehicle Card Component ──────────────────────────────
-function VehicleCard({ vehicle }: { vehicle: Vehicle }) {
-  const [batteryPct, setBatteryPct] = useState(80);
+function VehicleCard({
+  vehicle,
+  batteryPct,
+  onChangeBattery,
+  acOn,
+  onToggleAc,
+}: {
+  vehicle: Vehicle;
+  batteryPct: number;
+  onChangeBattery: (val: number) => void;
+  acOn: boolean;
+  onToggleAc: (next: boolean) => void;
+}) {
   const [isEditingBattery, setIsEditingBattery] = useState(false);
-  const [tempBatteryPct, setTempBatteryPct] = useState('80');
+  const [tempBatteryPct, setTempBatteryPct] = useState(String(batteryPct));
+  const category = normalizeVehicleCategory(vehicle.type);
 
-  // Linear Regression Formula Coefficients for Time
-  const beta0_time = 0.05; // Baseline overhead time in hours (~3 mins)
-  const beta1_time = 1.15; // Efficiency coefficient (heat loss)
-  const beta2_time = 0;    // Weather impact coefficient (0 for now)
-  const tempFactor = 1.0;  // Standard temperature factor
-
-  // Linear Regression Formula Coefficients for Cost
-  const beta0_cost = 20; // Fixed session startup fee (₹20)
-  const beta1_cost = 15; // Electricity rate per kWh (₹15)
-  const beta2_cost = 2;  // Cost per minute of parking/charging (₹2)
+  const beta0_time = 0.05;
+  const beta1_time = 1.15;
+  const beta0_cost = 20;
+  const beta1_cost = 15;
+  const beta2_cost = 2;
 
   const batteryCapacity = vehicle.batteryKwh || 30;
-  const currentPct = batteryPct;
-  const remainingPct = Math.max(0, 100 - currentPct);
+  const remainingPct = Math.max(0, 100 - batteryPct);
   const deltaBatteryKwh = batteryCapacity * (remainingPct / 100);
 
   let time22KwMins = 0;
   let time50KwMins = 0;
   let expectedCost = 0;
 
-  if (currentPct < 100) {
-    let kwh_0_80 = 0;
-    let kwh_80_100 = 0;
+  if (batteryPct < 100) {
+    const kwh_0_80 = batteryPct < 80 ? batteryCapacity * ((80 - batteryPct) / 100) : 0;
+    const kwh_80_100 =
+      batteryPct < 80 ? batteryCapacity * 0.2 : batteryCapacity * ((100 - batteryPct) / 100);
 
-    if (currentPct < 80) {
-      kwh_0_80 = batteryCapacity * ((80 - currentPct) / 100);
-      kwh_80_100 = batteryCapacity * (20 / 100);
-    } else {
-      kwh_80_100 = batteryCapacity * ((100 - currentPct) / 100);
-    }
-
-    const time22KwHours = beta0_time + beta1_time * (kwh_0_80 / 22) + beta1_time * (kwh_80_100 / 11) + beta2_time * tempFactor;
-    time22KwMins = Math.round(time22KwHours * 60);
-
-    const time50KwHours = beta0_time + beta1_time * (kwh_0_80 / 50) + beta1_time * (kwh_80_100 / 15) + beta2_time * tempFactor;
-    time50KwMins = Math.round(time50KwHours * 60);
-
-    expectedCost = Math.round(beta0_cost + (beta1_cost * deltaBatteryKwh) + (beta2_cost * time50KwMins));
+    time22KwMins = Math.round((beta0_time + beta1_time * (kwh_0_80 / 22) + beta1_time * (kwh_80_100 / 11)) * 60);
+    time50KwMins = Math.round((beta0_time + beta1_time * (kwh_0_80 / 50) + beta1_time * (kwh_80_100 / 15)) * 60);
+    expectedCost = Math.round(beta0_cost + beta1_cost * deltaBatteryKwh + beta2_cost * time50KwMins);
   }
 
   const time22Hr = Math.floor(time22KwMins / 60);
   const time22Min = time22KwMins % 60;
   const time50Hr = Math.floor(time50KwMins / 60);
   const time50Min = time50KwMins % 60;
-  
   const strokeDashoffset = 471 - (471 * batteryPct) / 100;
+  const ringColor = batteryPct <= RESCUE_TRIGGER_BATTERY_PCT ? colors.error : colors.accentGreen;
 
   return (
     <View style={{ width: screenWidth }}>
       <View style={styles.activeSessionCard}>
         <View style={styles.activeSessionHeader}>
-          <Text style={styles.vehicleName}>{vehicle.brand} {vehicle.model}</Text>
-          <Pressable onPress={() => { setTempBatteryPct(String(batteryPct)); setIsEditingBattery(true); }} style={styles.editBtn}>
+          <Text style={styles.vehicleName}>
+            {vehicle.brand} {vehicle.model}
+          </Text>
+          <Pressable
+            onPress={() => {
+              setTempBatteryPct(String(batteryPct));
+              setIsEditingBattery(true);
+            }}
+            style={styles.editBtn}
+          >
             <Edit2 size={16} color={colors.textSecondary} />
           </Pressable>
         </View>
-        
+
         <View style={styles.progressContainer}>
           <Svg width="180" height="180" viewBox="0 0 180 180">
             <Circle cx="90" cy="90" r="75" stroke={colors.border} strokeWidth="10" fill="none" />
-            <Circle 
-              cx="90" cy="90" r="75" 
-              stroke={colors.accentGreen} 
-              strokeWidth="10" 
-              fill="none" 
-              strokeDasharray="471" 
-              strokeDashoffset={strokeDashoffset} 
-              strokeLinecap="round" 
-              transform="rotate(-90 90 90)" 
+            <Circle
+              cx="90"
+              cy="90"
+              r="75"
+              stroke={ringColor}
+              strokeWidth="10"
+              fill="none"
+              strokeDasharray="471"
+              strokeDashoffset={strokeDashoffset}
+              strokeLinecap="round"
+              transform="rotate(-90 90 90)"
             />
           </Svg>
           <View style={styles.progressTextContainer}>
-            <Zap size={36} color={colors.accentGreen} fill={colors.accentGreen} />
+            <Zap size={32} color={ringColor} fill={ringColor} />
             <Text style={styles.progressPercent}>{batteryPct}%</Text>
-            <Text style={styles.progressLabel}>Current</Text>
+            <Text style={styles.progressLabel}>Battery</Text>
           </View>
         </View>
-        
-        <Text style={styles.vehicleNumber}>{vehicle.rto}</Text>
+
+        {/* Persisted Battery % Stepper */}
+        <View style={styles.stepperRow}>
+          <Pressable
+            onPress={() => onChangeBattery(batteryPct - 5)}
+            style={styles.stepperBtn}
+          >
+            <Text style={styles.stepperBtnText}>-5%</Text>
+          </Pressable>
+          <Text style={styles.vehicleNumber}>{vehicle.rto}</Text>
+          <Pressable
+            onPress={() => onChangeBattery(batteryPct + 5)}
+            style={styles.stepperBtn}
+          >
+            <Text style={styles.stepperBtnText}>+5%</Text>
+          </Pressable>
+        </View>
+
+        {category === 'Car' && (
+          <Pressable
+            onPress={() => onToggleAc(!acOn)}
+            style={[styles.acChip, acOn && styles.acChipActive]}
+          >
+            <Wind size={13} color={acOn ? colors.accentOrange : colors.textSecondary} />
+            <Text style={styles.acChipText}>A/C {acOn ? 'ON' : 'OFF'}</Text>
+          </Pressable>
+        )}
       </View>
 
       <View style={styles.quickStatsRow}>
@@ -311,14 +248,11 @@ function VehicleCard({ vehicle }: { vehicle: Vehicle }) {
               <Pressable style={styles.modalBtnCancel} onPress={() => setIsEditingBattery(false)}>
                 <Text style={styles.modalBtnCancelText}>Cancel</Text>
               </Pressable>
-              <Pressable 
-                style={styles.modalBtnSave} 
+              <Pressable
+                style={styles.modalBtnSave}
                 onPress={() => {
-                  let val = parseInt(tempBatteryPct);
-                  if (isNaN(val)) val = 0;
-                  if (val > 100) val = 100;
-                  if (val < 0) val = 0;
-                  setBatteryPct(val);
+                  const val = parseInt(tempBatteryPct, 10);
+                  onChangeBattery(Number.isFinite(val) ? val : 0);
                   setIsEditingBattery(false);
                 }}
               >
@@ -332,97 +266,151 @@ function VehicleCard({ vehicle }: { vehicle: Vehicle }) {
   );
 }
 
-// ─── Main Dashboard ──────────────────────────────────────
 export default function DashboardScreen() {
   const router = useRouter();
-  const storeUser = useAuthStore(s => s.user);
+  const storeUser = useAuthStore((s) => s.user);
   const userProfile = storeUser || fallbackUserProfile;
-  const bookmarkedIds = useBookingStore(s => s.bookmarkedIds);
-
-  const [nearbyStations, setNearbyStations] = useState<NearbyStation[]>([]);
-  const [locationLoading, setLocationLoading] = useState(true);
-  const [locationDenied, setLocationDenied] = useState(false);
-  const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
-
   const vehicles = userProfile.vehicles || [];
+  const activeVehicle =
+    vehicles.find((v) => v.id === userProfile.activeVehicleId) || vehicles[0];
 
-  // Fetch location and nearby stations on mount
-  useEffect(() => {
-    loadNearbyStations();
-  }, []);
+  const { batteryPct, setBatteryPct, acOn, setAcOn } = useBatteryState(80);
+  const { bookings, isOffline: bookingsOffline } = useCachedBookings();
+  const {
+    stations,
+    userCoords,
+    loading: locationLoading,
+    locationDenied,
+    isOffline: stationsOffline,
+    error: stationsError,
+    reload: loadNearbyStations,
+  } = useNearbyStations();
 
-  const loadNearbyStations = useCallback(async () => {
-    setLocationLoading(true);
-    setLocationDenied(false);
+  const [rescueVisible, setRescueVisible] = useState(false);
+  const isOffline = stationsOffline || bookingsOffline;
 
-    try {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') {
-        setLocationDenied(true);
-        setLocationLoading(false);
-        return;
-      }
+  const bestMatch = useMemo(() => {
+    if (!userCoords || stations.length === 0) return null;
+    const ranked = recommendBestStations({
+      stations,
+      vehicleType: activeVehicle?.type,
+      batteryPct,
+      userLat: userCoords.lat,
+      userLng: userCoords.lng,
+      bookings,
+    });
+    return ranked[0] || null;
+  }, [stations, activeVehicle?.type, batteryPct, userCoords, bookings]);
 
-      const location = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
-      });
-      const lat = location.coords.latitude;
-      const lng = location.coords.longitude;
-      setUserCoords({ lat, lng });
-
-      // Try Google Places API first, fall back to local dummy data sorted by real distance
-      let stations = await fetchNearbyChargingStations(lat, lng);
-      if (stations.length === 0) {
-        stations = getLocalStationsByDistance(lat, lng);
-      } else {
-        stations = stations.slice(0, 5);
-      }
-
-      setNearbyStations(stations);
-    } catch (error) {
-      console.error('[Dashboard] Location error:', error);
-      // Fallback: use Pune center coordinates for dummy data
-      const fallback = getLocalStationsByDistance(18.5204, 73.8567);
-      setNearbyStations(fallback);
-    } finally {
-      setLocationLoading(false);
-    }
-  }, []);
-
-  const handleStationPress = (station: NearbyStation) => {
-    if (station.localStationId) {
-      // This station exists in our database — navigate to full details
-      router.push(`/station/${station.localStationId}`);
-    } else {
-      // External station — navigate to new external details screen
+  const navigateToBooking = (station: Station, preselectedTime?: string) => {
+    const withSource = station as StationWithSource;
+    if (withSource.localStationId && !withSource.isExternal) {
       router.push({
-        pathname: '/station/external',
+        pathname: '/station/booking',
         params: {
-          name: station.name,
-          address: station.address,
-          lat: station.lat,
-          lng: station.lng,
-          distance: station.distance,
-          rating: station.rating ? String(station.rating) : '',
-          isOpen: station.isOpen !== null ? String(station.isOpen) : '',
+          stationId: withSource.localStationId,
+          ...(preselectedTime ? { preselectedTime } : {}),
+        },
+      });
+    } else {
+      router.push({
+        pathname: '/station/booking',
+        params: {
+          isExternal: 'true',
+          externalName: station.name,
+          ...(preselectedTime ? { preselectedTime } : {}),
         },
       });
     }
   };
 
-  // Greeting based on time
-  const hour = new Date().getHours();
-  const greeting = hour < 12 ? 'Good Morning' : hour < 17 ? 'Good Afternoon' : 'Good Evening';
-  const firstName = userProfile.name.split(' ')[0] || 'User';
+  const handleStationPress = (station: StationWithSource) => {
+    if (station.localStationId && !station.isExternal) {
+      router.push(`/station/${station.localStationId}`);
+    } else {
+      router.push({
+        pathname: '/station/external',
+        params: {
+          name: station.name,
+          address: station.address,
+          lat: String(station.lat),
+          lng: String(station.lng),
+          distance: station.distance,
+          rating: station.rating ? String(station.rating) : '',
+          isOpen: station.is24x7 ? 'true' : '',
+        },
+      });
+    }
+  };
+
+  const showRescueButton = batteryPct <= RESCUE_TRIGGER_BATTERY_PCT;
 
   return (
     <SafeAreaView style={styles.container}>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-
-        {/* Greeting Header */}
+        {/* Header */}
         <View style={styles.greetingSection}>
           <Text style={styles.greetingName}>My Vehicles</Text>
+          {isOffline && (
+            <View style={styles.offlineBadge}>
+              <WifiOff size={12} color={colors.accentOrange} />
+              <Text style={styles.offlineText}>Offline</Text>
+            </View>
+          )}
         </View>
+
+        {/* Range Rescue CTA when battery <= 20% */}
+        {showRescueButton && (
+          <Pressable
+            onPress={() => setRescueVisible(true)}
+            style={({ pressed }) => [styles.rescueBtn, pressed && { opacity: 0.9 }]}
+          >
+            <AlertTriangle size={20} color="#FFFFFF" />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.rescueBtnTitle}>Rescue Me · {batteryPct}% Battery</Text>
+              <Text style={styles.rescueBtnSub}>
+                Find safely reachable chargers & eco speed
+              </Text>
+            </View>
+            <Text style={styles.rescueArrow}>→</Text>
+          </Pressable>
+        )}
+
+        {/* Best Match Card */}
+        {bestMatch && (
+          <Pressable
+            onPress={() => navigateToBooking(bestMatch.station, bestMatch.bestSlotLabel)}
+            style={({ pressed }) => [styles.bestMatchCard, pressed && { opacity: 0.9 }]}
+          >
+            <View style={styles.bestMatchTop}>
+              <View style={styles.bestMatchPill}>
+                <Sparkles size={12} color={colors.bgPrimary} />
+                <Text style={styles.bestMatchPillText}>Best Match</Text>
+              </View>
+              {bestMatch.queueRisk.isEstimated && (
+                <Text style={styles.estimatedLabel}>Estimated</Text>
+              )}
+            </View>
+            <Text style={styles.bestMatchTitle} numberOfLines={2}>
+              {bestMatch.station.name} ·{' '}
+              {bestMatch.distanceKm < 1
+                ? `${Math.round(bestMatch.distanceKm * 1000)} m`
+                : `${bestMatch.distanceKm.toFixed(1)} km`}{' '}
+              · {bestMatch.maxPowerKw >= 50 ? 'Fast charger' : `${bestMatch.maxPowerKw}kW`} ·{' '}
+              {bestMatch.lowCrowdLabel}
+            </Text>
+            <View style={styles.whyRow}>
+              {bestMatch.whyChips.map((chip) => (
+                <View key={chip} style={styles.whyChip}>
+                  <Text style={styles.whyChipText}>{chip}</Text>
+                </View>
+              ))}
+            </View>
+            <Text style={styles.bestMatchAction}>
+              Tap to book recommended slot ({bestMatch.bestSlotLabel}) →
+            </Text>
+          </Pressable>
+        )}
 
         {/* Swipeable Vehicle Carousel */}
         <FlatList
@@ -438,7 +426,7 @@ export default function DashboardScreen() {
             if (item.isAddBtn) {
               return (
                 <View style={[styles.addVehicleContainer, { width: screenWidth }]}>
-                  <Pressable 
+                  <Pressable
                     style={styles.addVehicleCard}
                     onPress={() => router.push('/profile/add-vehicle')}
                   >
@@ -451,7 +439,15 @@ export default function DashboardScreen() {
                 </View>
               );
             }
-            return <VehicleCard vehicle={item} />;
+            return (
+              <VehicleCard
+                vehicle={item}
+                batteryPct={batteryPct}
+                onChangeBattery={setBatteryPct}
+                acOn={acOn}
+                onToggleAc={setAcOn}
+              />
+            );
           }}
         />
 
@@ -468,7 +464,7 @@ export default function DashboardScreen() {
             <ActivityIndicator size="small" color={colors.accentGreen} />
             <Text style={styles.loadingText}>Finding stations near you...</Text>
           </View>
-        ) : locationDenied ? (
+        ) : locationDenied && stations.length === 0 ? (
           <View style={styles.emptyContainer}>
             <MapPinOff size={40} color={colors.textSecondary} style={{ marginBottom: 12 }} />
             <Text style={styles.emptyTitle}>Location Access Needed</Text>
@@ -482,17 +478,29 @@ export default function DashboardScreen() {
               <Text style={styles.retryText}>Try Again</Text>
             </Pressable>
           </View>
-        ) : nearbyStations.length === 0 ? (
+        ) : stationsError && stations.length === 0 ? (
+          <View style={styles.emptyContainer}>
+            <PlugZap size={40} color={colors.textSecondary} style={{ marginBottom: 12 }} />
+            <Text style={styles.emptyTitle}>Could Not Load Stations</Text>
+            <Text style={styles.emptySubtitle}>{stationsError}</Text>
+            <Pressable
+              onPress={loadNearbyStations}
+              style={({ pressed }) => [styles.retryBtn, pressed && { opacity: 0.7 }]}
+            >
+              <Text style={styles.retryText}>Retry</Text>
+            </Pressable>
+          </View>
+        ) : stations.length === 0 ? (
           <View style={styles.emptyContainer}>
             <PlugZap size={40} color={colors.textSecondary} style={{ marginBottom: 12 }} />
             <Text style={styles.emptyTitle}>No Stations Found</Text>
             <Text style={styles.emptySubtitle}>
-              No EV charging stations found within 10 km of your location
+              No EV charging stations found near your location
             </Text>
           </View>
         ) : (
           <View style={styles.stationsList}>
-            {nearbyStations.map(station => (
+            {stations.slice(0, 10).map((station) => (
               <NearbyStationCard
                 key={station.id}
                 station={station}
@@ -501,35 +509,146 @@ export default function DashboardScreen() {
             ))}
           </View>
         )}
-
       </ScrollView>
+
+      <RangeRescueModal
+        visible={rescueVisible}
+        onClose={() => setRescueVisible(false)}
+        batteryPct={batteryPct}
+        vehicleType={activeVehicle?.type}
+        acOn={acOn}
+        onToggleAc={setAcOn}
+        userCoords={userCoords}
+        stations={stations}
+        bookings={bookings}
+        isOffline={isOffline}
+        onBookStation={(station) => navigateToBooking(station)}
+      />
     </SafeAreaView>
   );
 }
 
-// ─── Styles ──────────────────────────────────────────────
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.bgPrimary,
-  },
-  scrollContent: {
-    paddingBottom: 40,
-  },
-
-  // Header
+  container: { flex: 1, backgroundColor: colors.bgPrimary },
+  scrollContent: { paddingBottom: 40 },
   greetingSection: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     paddingHorizontal: 20,
     paddingTop: 16,
-    marginBottom: 16,
+    marginBottom: 12,
   },
   greetingName: {
     fontFamily: fonts.dmSans.medium,
     fontSize: 22,
     color: colors.textPrimary,
   },
-
-  // Active Session Card
+  offlineBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: colors.accentOrange + '20',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 12,
+  },
+  offlineText: {
+    fontFamily: fonts.dmSans.medium,
+    fontSize: 11,
+    color: colors.accentOrange,
+  },
+  rescueBtn: {
+    marginHorizontal: 20,
+    marginBottom: 14,
+    backgroundColor: colors.error,
+    borderRadius: 16,
+    padding: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  rescueBtnTitle: {
+    fontFamily: fonts.sora.bold,
+    fontSize: 15,
+    color: '#FFFFFF',
+  },
+  rescueBtnSub: {
+    fontFamily: fonts.dmSans.regular,
+    fontSize: 12,
+    color: '#FFFFFFCC',
+    marginTop: 2,
+  },
+  rescueArrow: {
+    fontFamily: fonts.sora.bold,
+    fontSize: 18,
+    color: '#FFFFFF',
+  },
+  bestMatchCard: {
+    marginHorizontal: 20,
+    marginBottom: 16,
+    backgroundColor: colors.cardSurface,
+    borderRadius: 18,
+    padding: 16,
+    borderWidth: 1.5,
+    borderColor: colors.accentGreen + '55',
+  },
+  bestMatchTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  bestMatchPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: colors.accentGreen,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 12,
+  },
+  bestMatchPillText: {
+    fontFamily: fonts.sora.bold,
+    fontSize: 11,
+    color: colors.bgPrimary,
+  },
+  estimatedLabel: {
+    fontFamily: fonts.dmSans.medium,
+    fontSize: 11,
+    color: colors.textSecondary,
+  },
+  bestMatchTitle: {
+    fontFamily: fonts.sora.semiBold,
+    fontSize: 14,
+    color: colors.textPrimary,
+    lineHeight: 20,
+    marginBottom: 10,
+  },
+  whyRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginBottom: 10,
+  },
+  whyChip: {
+    backgroundColor: colors.bgPrimary,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  whyChipText: {
+    fontFamily: fonts.dmSans.medium,
+    fontSize: 11,
+    color: colors.textSecondary,
+  },
+  bestMatchAction: {
+    fontFamily: fonts.dmSans.medium,
+    fontSize: 12,
+    color: colors.accentGreen,
+  },
   activeSessionCard: {
     marginHorizontal: 20,
     backgroundColor: colors.cardSurface,
@@ -579,17 +698,54 @@ const styles = StyleSheet.create({
   },
   progressLabel: {
     fontFamily: fonts.dmSans.regular,
-    fontSize: 14,
+    fontSize: 13,
+    color: colors.textSecondary,
+  },
+  stepperRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 16,
+    marginTop: 12,
+  },
+  stepperBtn: {
+    backgroundColor: colors.bgPrimary,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  stepperBtnText: {
+    fontFamily: fonts.jetBrains.bold,
+    fontSize: 12,
     color: colors.textPrimary,
   },
   vehicleNumber: {
     fontFamily: fonts.dmSans.regular,
-    fontSize: 16,
+    fontSize: 15,
     color: colors.textSecondary,
-    marginTop: 16,
   },
-
-  // Quick Stats Row
+  acChip: {
+    marginTop: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 12,
+    backgroundColor: colors.bgPrimary,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  acChipActive: {
+    borderColor: colors.accentOrange,
+  },
+  acChipText: {
+    fontFamily: fonts.dmSans.medium,
+    fontSize: 11,
+    color: colors.textSecondary,
+  },
   quickStatsRow: {
     flexDirection: 'row',
     paddingHorizontal: 20,
@@ -623,8 +779,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontFamily: fonts.dmSans.medium,
   },
-  
-  // Add Vehicle Card
   addVehicleContainer: {
     paddingHorizontal: 20,
     paddingBottom: 20,
@@ -665,8 +819,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: colors.textSecondary,
   },
-
-  // Nearby Section
   sectionHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -684,12 +836,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#607D8B',
   },
-
-  // Station Cards
-  stationsList: {
-    paddingHorizontal: 20,
-    gap: 12,
-  },
+  stationsList: { paddingHorizontal: 20, gap: 12 },
   stationCard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -702,28 +849,18 @@ const styles = StyleSheet.create({
     shadowRadius: 8,
     elevation: 2,
   },
-  stationCardLeft: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
+  stationCardLeft: { flex: 1, flexDirection: 'row', alignItems: 'center' },
   stationIconCircle: {
     width: 46,
     height: 46,
     borderRadius: 23,
-    backgroundColor: '#E8F5E9', // Light green background from screenshot
+    backgroundColor: '#E8F5E9',
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 14,
   },
-  stationCardInfo: {
-    flex: 1,
-  },
-  stationNameRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 4,
-  },
+  stationCardInfo: { flex: 1 },
+  stationNameRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 4 },
   stationCardName: {
     fontFamily: fonts.dmSans.medium,
     fontSize: 14,
@@ -736,16 +873,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: colors.textSecondary,
     lineHeight: 18,
-  },
-  openPill: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 6,
-  },
-  openText: {
-    fontFamily: fonts.dmSans.medium,
-    fontSize: 10,
-    color: '#FFFFFF',
   },
   ratingPill: {
     flexDirection: 'row',
@@ -781,63 +908,49 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: colors.textPrimary,
   },
-
-  // Loading & Empty States
-  loadingContainer: {
-    alignItems: 'center',
-    paddingVertical: 40,
-    gap: 12,
-  },
+  loadingContainer: { alignItems: 'center', paddingVertical: 40, gap: 12 },
   loadingText: {
     fontFamily: fonts.dmSans.regular,
     fontSize: 14,
     color: colors.textSecondary,
   },
-  emptyContainer: {
-    alignItems: 'center',
-    paddingVertical: 40,
-    paddingHorizontal: 40,
-  },
+  emptyContainer: { alignItems: 'center', paddingVertical: 40, paddingHorizontal: 40 },
   emptyTitle: {
     fontFamily: fonts.sora.semiBold,
     fontSize: 16,
     color: colors.textPrimary,
-    marginBottom: 8,
+    marginBottom: 6,
+    textAlign: 'center',
   },
   emptySubtitle: {
     fontFamily: fonts.dmSans.regular,
-    fontSize: 14,
+    fontSize: 13,
     color: colors.textSecondary,
     textAlign: 'center',
-    lineHeight: 20,
     marginBottom: 16,
   },
   retryBtn: {
-    backgroundColor: colors.accentGreen + '20',
-    paddingHorizontal: 24,
+    backgroundColor: colors.accentGreen,
+    paddingHorizontal: 20,
     paddingVertical: 10,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: colors.accentGreen + '40',
+    borderRadius: 12,
   },
   retryText: {
     fontFamily: fonts.sora.semiBold,
-    fontSize: 14,
-    color: colors.accentGreen,
+    fontSize: 13,
+    color: colors.bgPrimary,
   },
-
-  // Modal Styles
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
+    backgroundColor: 'rgba(0,0,0,0.4)',
     justifyContent: 'center',
     alignItems: 'center',
   },
   modalContent: {
-    backgroundColor: colors.cardAlt,
-    width: '80%',
+    backgroundColor: colors.cardSurface,
     borderRadius: 20,
     padding: 24,
+    width: '80%',
     alignItems: 'center',
   },
   modalTitle: {
@@ -858,11 +971,7 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     marginBottom: 20,
   },
-  modalButtons: {
-    flexDirection: 'row',
-    gap: 12,
-    width: '100%',
-  },
+  modalButtons: { flexDirection: 'row', gap: 12, width: '100%' },
   modalBtnCancel: {
     flex: 1,
     paddingVertical: 12,

@@ -7,6 +7,7 @@ import * as Location from 'expo-location';
 import { colors } from '../../constants/colors';
 import { fonts } from '../../constants/fonts';
 import { stations as dummyStations, Station } from '../../data/dummyData';
+import { fetchOverpassStations } from '../../services/overpass';
 import { Search, MapPin, Star, Zap } from 'lucide-react-native';
 
 const { width, height } = Dimensions.get('window');
@@ -50,82 +51,31 @@ export default function MapScreen() {
   const fetchStationsForLocation = async (lat: number, lng: number) => {
     try {
       setIsLoading(true);
-      const apiKey = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY;
-      if (!apiKey) {
-        setApiError('No Google Maps API Key');
-        setStationList(dummyStations);
-        setIsLoading(false);
-        return;
-      }
+      const osmStations = await fetchOverpassStations(lat, lng, 25000, 25);
 
-      const response = await fetch(
-        'https://places.googleapis.com/v1/places:searchNearby',
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Goog-Api-Key': apiKey,
-            'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.location,places.rating,places.currentOpeningHours',
-          },
-          body: JSON.stringify({
-            includedTypes: ['electric_vehicle_charging_station'],
-            maxResultCount: 15,
-            locationRestriction: {
-              circle: {
-                center: { latitude: lat, longitude: lng },
-                radius: 10000.0, // 10km
-              },
-            },
-            rankPreference: 'DISTANCE',
-          }),
-        }
-      );
-
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
-      }
-
-      const data = await response.json();
-      
-      if (data && data.places && data.places.length > 0) {
-        const mappedStations = data.places.map((place: any, index: number) => {
-          const placeLat = place.location?.latitude || lat;
-          const placeLng = place.location?.longitude || lng;
-          const isOpen = place.currentOpeningHours?.openNow;
-
-          // Simple distance calc for display
-          const R = 6371; // km
-          const dLat = (placeLat - lat) * (Math.PI / 180);
-          const dLon = (placeLng - lng) * (Math.PI / 180);
-          const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-            Math.cos(lat * (Math.PI / 180)) * Math.cos(placeLat * (Math.PI / 180)) *
-            Math.sin(dLon / 2) * Math.sin(dLon / 2);
-          const distKm = R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-          const distanceStr = distKm < 1 ? `${Math.round(distKm * 1000)} m` : `${distKm.toFixed(1)} km`;
-
-          return {
-            id: place.id || `places-${index}`,
-            name: place.displayName?.text || `EV Station`,
-            network: 'Independent Network',
-            networkColor: colors.blue,
-            address: place.formattedAddress || 'Unknown address',
-            lat: placeLat,
-            lng: placeLng,
-            connectors: [{ type: 'CCS2', powerKw: 50, count: 1, available: 1, status: 'Available' }],
-            pricePerKwh: 18,
-            rating: place.rating || 4.0,
-            ratingBreakdown: { speed: 4.0, cleanliness: 4.0, amenities: 4.0 },
-            hours: isOpen ? 'Open' : 'Closed',
-            is24x7: false,
-            amenities: ['Parking'],
-            amenityEmojis: [],
-            nearbyPlaces: [],
-            reviews: [],
-            distance: distanceStr,
-            status: isOpen === false ? 'Busy' : 'Available',
-            isExternal: true
-          } as any;
-        });
+      if (osmStations.length > 0) {
+        const mappedStations = osmStations.map((station) => ({
+          id: station.id,
+          name: station.name,
+          network: station.network,
+          networkColor: colors.blue,
+          address: station.address,
+          lat: station.lat,
+          lng: station.lng,
+          connectors: station.connectors,
+          pricePerKwh: 18,
+          rating: 4.2,
+          ratingBreakdown: { speed: 4.2, cleanliness: 4.0, amenities: 4.0 },
+          hours: station.is24x7 ? '24×7' : 'Check hours',
+          is24x7: station.is24x7,
+          amenities: ['Parking'],
+          amenityEmojis: [],
+          nearbyPlaces: [],
+          reviews: [],
+          distance: station.distance,
+          status: 'Available',
+          isExternal: true,
+        } as any));
 
         setStationList(mappedStations);
         setApiError(null);
@@ -134,9 +84,9 @@ export default function MapScreen() {
         setStationList(dummyStations);
       }
     } catch (err: any) {
-      console.error('Error fetching from Google Places API:', err);
-      setApiError(err.message || 'Failed to load live API data');
-      setStationList(dummyStations); // Fallback to dummy data on error
+      console.error('Error fetching from Overpass API:', err);
+      setApiError(err.message || 'Failed to load live OSM data');
+      setStationList(dummyStations);
     } finally {
       setIsLoading(false);
     }
@@ -178,12 +128,11 @@ export default function MapScreen() {
     try {
       setIsSearching(true);
       const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(searchQuery)}`;
-      const response = await fetch(url, {
-        headers: {
-          'User-Agent': 'ChargeGoApp/1.0.0 (contact@chargego.com)',
-          'Accept': 'application/json'
-        }
-      });
+      const headers: Record<string, string> = { Accept: 'application/json' };
+      if (Platform.OS !== 'web') {
+        headers['User-Agent'] = 'ChargeGoApp/1.0.0 (contact@chargego.com)';
+      }
+      const response = await fetch(url, { headers });
 
       if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status}`);
@@ -243,7 +192,7 @@ export default function MapScreen() {
       <View style={styles.apiKeyBadge}>
         <View style={[styles.apiDot, { backgroundColor: apiError ? colors.accentOrange : colors.accentGreen }]} />
         <Text style={styles.apiKeyText} numberOfLines={1}>
-          API: Google Places {apiError ? '(Error/Empty)' : '(Live)'}
+          Map: OpenStreetMap {apiError ? '(Fallback)' : '(Live)'}
         </Text>
       </View>
 

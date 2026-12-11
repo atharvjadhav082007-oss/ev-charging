@@ -15,7 +15,7 @@ export default function ManageVehiclesScreen() {
   const removeVehicleStore = useVehicleStore(s => s.removeVehicle);
 
   const vehicles = user?.vehicles || [];
-  const activeVehicleId = user?.activeVehicleId || (vehicles.length > 0 ? vehicles[0].id : null);
+  const activeVehicleId = user?.activeVehicleId || (vehicles.length > 0 ? vehicles[0].id : undefined);
 
   const handleDelete = (id: string) => {
     Alert.alert('Remove Vehicle', 'Are you sure you want to remove this vehicle?', [

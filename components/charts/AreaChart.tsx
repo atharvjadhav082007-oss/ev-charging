@@ -3,20 +3,28 @@ import { View, Text, StyleSheet } from 'react-native';
 import Svg, { Path, Defs, LinearGradient as SvgLinearGradient, Stop } from 'react-native-svg';
 import { colors } from '../../constants/colors';
 import { fonts } from '../../constants/fonts';
-import { kwhTrendData } from '../../data/dummyData';
+import type { MonthlyBucket } from '../../lib/impact';
 
-export default function AreaChart() {
+interface AreaChartProps {
+  data: MonthlyBucket[];
+}
+
+export default function AreaChart({ data }: AreaChartProps) {
+  if (!data || data.length === 0) return null;
+
   const width = 300;
   const height = 140;
-  const maxValue = Math.max(...kwhTrendData.map(d => d.kwh)) * 1.1;
+  const maxValue = Math.max(1, ...data.map((d) => d.kwh)) * 1.1;
   const padding = 10;
 
-  const points = kwhTrendData.map((d, i) => ({
-    x: padding + (i / (kwhTrendData.length - 1)) * (width - padding * 2),
+  const points = data.map((d, i) => ({
+    x:
+      data.length === 1
+        ? width / 2
+        : padding + (i / (data.length - 1)) * (width - padding * 2),
     y: height - padding - (d.kwh / maxValue) * (height - padding * 2),
   }));
 
-  // Line path
   let linePath = `M ${points[0].x} ${points[0].y}`;
   for (let i = 1; i < points.length; i++) {
     const cp1x = (points[i - 1].x + points[i].x) / 2;
@@ -26,9 +34,10 @@ export default function AreaChart() {
     linePath += ` C ${cp1x} ${cp1y}, ${cp2x} ${cp2y}, ${points[i].x} ${points[i].y}`;
   }
 
-  // Area path (close to bottom)
-  const areaPath = linePath +
-    ` L ${points[points.length - 1].x} ${height} L ${points[0].x} ${height} Z`;
+  const areaPath =
+    points.length > 1
+      ? linePath + ` L ${points[points.length - 1].x} ${height} L ${points[0].x} ${height} Z`
+      : '';
 
   return (
     <View style={styles.container}>
@@ -40,12 +49,14 @@ export default function AreaChart() {
             <Stop offset="1" stopColor={colors.accentGreen} stopOpacity="0" />
           </SvgLinearGradient>
         </Defs>
-        <Path d={areaPath} fill="url(#areaGrad)" />
+        {areaPath ? <Path d={areaPath} fill="url(#areaGrad)" /> : null}
         <Path d={linePath} fill="none" stroke={colors.accentGreen} strokeWidth={2.5} />
       </Svg>
       <View style={styles.labels}>
-        {kwhTrendData.map((d, i) => (
-          <Text key={i} style={styles.label}>{d.month}</Text>
+        {data.map((d, i) => (
+          <Text key={i} style={styles.label}>
+            {d.month}
+          </Text>
         ))}
       </View>
     </View>

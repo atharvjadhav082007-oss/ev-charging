@@ -92,7 +92,7 @@ export default function SessionScreen() {
         <View style={styles.metricsGrid}>
           {metrics.map((metric, index) => (
             <View key={index} style={styles.metricCard}>
-              <View style={styles.metricIconBox}>
+              <View style={styles.metricIcon}>
                 {metric.icon}
               </View>
               <View style={styles.metricValueRow}>

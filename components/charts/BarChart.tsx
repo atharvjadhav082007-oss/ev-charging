@@ -2,17 +2,22 @@ import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { colors } from '../../constants/colors';
 import { fonts } from '../../constants/fonts';
-import { monthlySessionsData } from '../../data/dummyData';
+import type { MonthlyBucket } from '../../lib/impact';
 
-export default function BarChart() {
-  const maxValue = Math.max(...monthlySessionsData.map(d => d.sessions));
+interface BarChartProps {
+  data: MonthlyBucket[];
+}
+
+export default function BarChart({ data }: BarChartProps) {
+  if (!data || data.length === 0) return null;
+  const maxValue = Math.max(1, ...data.map((d) => d.sessions));
 
   return (
     <View style={styles.container}>
       <Text style={styles.title}>Monthly Sessions</Text>
       <View style={styles.chartArea}>
-        {monthlySessionsData.map((item, index) => {
-          const height = (item.sessions / maxValue) * 140;
+        {data.map((item, index) => {
+          const height = Math.max(8, (item.sessions / maxValue) * 140);
           return (
             <View key={index} style={styles.barWrapper}>
               <Text style={styles.barValue}>{item.sessions}</Text>

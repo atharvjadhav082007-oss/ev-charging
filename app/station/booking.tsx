@@ -18,7 +18,12 @@ export default function BookingScreen() {
   const router = useRouter();
   const user = useAuthStore(s => s.user);
   const firebaseUid = useAuthStore(s => s.firebaseUid);
-  const { stationId, isExternal, externalName } = useLocalSearchParams<{ stationId: string, isExternal: string, externalName: string }>();
+  const { stationId, isExternal, externalName, preselectedTime } = useLocalSearchParams<{
+    stationId: string;
+    isExternal: string;
+    externalName: string;
+    preselectedTime?: string;
+  }>();
   const addBooking = useBookingStore(s => s.addBooking);
 
   const baseStation = stations.find(s => s.id === stationId) || stations[0];
@@ -33,7 +38,7 @@ export default function BookingScreen() {
 
   const [step, setStep] = useState(0);
   const [selectedDate, setSelectedDate] = useState('');
-  const [selectedTime, setSelectedTime] = useState('');
+  const [selectedTime, setSelectedTime] = useState(preselectedTime || '');
   const [selectedConnector, setSelectedConnector] = useState('');
   const [selectedPayment, setSelectedPayment] = useState('UPI');
 
@@ -181,6 +186,8 @@ export default function BookingScreen() {
               onSelectTime={setSelectedTime} 
               stationId={station.id}
               date={formatDate(selectedDate)}
+              connectorCount={station.connectors.reduce((sum, c) => sum + c.count, 0) || 1}
+              estimatedKwh={estimatedKwh}
             />
           </View>
         )}
