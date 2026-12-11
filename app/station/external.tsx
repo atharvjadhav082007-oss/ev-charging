@@ -162,7 +162,7 @@ export default function ExternalStationScreen() {
 
         <View style={styles.infoBox}>
           <Text style={styles.infoText}>
-            This station was discovered via OpenStreetMap and is not currently available for direct booking through ChargeGo.
+            This station was discovered via OpenStreetMap and is not currently available for direct booking through Evify.
           </Text>
         </View>
 

@@ -45,11 +45,11 @@ const BASE_HTML = `
 <html>
 <head>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
-    html, body { width: 100%; height: 100%; background: #F6F6F2; }
+    html, body { width: 100%; height: 100%; background: #E5E7EB; }
     #map { width: 100vw; height: 100vh; }
     .ev-marker {
       display: flex; align-items: center; justify-content: center;
@@ -75,8 +75,8 @@ const BASE_HTML = `
     attributionControl: false
   }).setView([${DEFAULT_LAT}, ${DEFAULT_LNG}], 13);
 
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
-    maxZoom: 19, subdomains: 'abcd'
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19
   }).addTo(map);
 
   var markerLayer = L.layerGroup().addTo(map);
@@ -184,19 +184,15 @@ export default function NativeMap({
   return (
     <WebView
       ref={webviewRef}
+      containerStyle={styles.map}
       style={[styles.map, style]}
       originWhitelist={['*']}
-      source={{ html: BASE_HTML }}
+      source={{ html: BASE_HTML, baseUrl: 'https://localhost' }}
       onLoadEnd={handleLoad}
       onMessage={handleMessage}
       javaScriptEnabled
       domStorageEnabled
-      startInLoadingState
-      renderLoading={() => (
-        <View style={styles.loading}>
-          <ActivityIndicator color={colors.accentGreen} size="large" />
-        </View>
-      )}
+      mixedContentMode="always"
     />
   );
 }

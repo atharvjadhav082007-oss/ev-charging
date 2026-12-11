@@ -169,7 +169,7 @@ export default function ProfileScreen() {
           </Pressable>
         </View>
 
-        <Text style={styles.version}>ChargeGo v1.0.0 · Demo Mode</Text>
+        <Text style={styles.version}>Evify v1.0.0</Text>
       </ScrollView>
     </SafeAreaView>
   );

@@ -9,7 +9,11 @@ import {
 import { computeStationHourQueueRisk, findLowCrowdUntilHour } from '../queueRisk';
 import { evaluateTimeSlots } from '../greenestSlot';
 import { computeSavingsFromKwh, computeUserImpactStats } from '../impact';
-import { recommendBestStations } from '../stationScoring';
+import { learnUserScoringWeights, recommendBestStations } from '../stationScoring';
+import { fitCostRegressionOLS } from '../regression';
+import { getVehicleSpecs } from '../../data/vehicleDatabase';
+import { formatBookingDate } from '../dateUtils';
+import { SCORING_WEIGHTS } from '../config';
 
 const makeStation = (id: string, lat: number, lng: number, type: 'CCS2' | 'Type2' = 'CCS2', powerKw = 50): Station => ({
   id,
@@ -183,4 +187,91 @@ test('stationScoring: filters out incompatible connectors for Bike', () => {
 
   assert.equal(scored.length, 1);
   assert.equal(scored[0].station.id, 't2');
+});
+
+test('queueRisk: exponential time decay weights recent week (0.45) higher than 4th week (0.10)', () => {
+  const now = new Date(2026, 6, 29, 10, 0, 0); // Wednesday
+  const recentWed = new Date(2026, 6, 22, 10, 0, 0); // 7 days ago -> weekIdx 1 (0.28) or 3 days ago
+  const veryRecentWed = new Date(2026, 6, 29, 9, 0, 0); // today -> weekIdx 0 (0.45)
+  const oldWed = new Date(2026, 6, 8, 10, 0, 0); // 21 days ago -> weekIdx 3 (0.10)
+
+  const makeBk = (id: string, d: Date): Booking => ({
+    id,
+    userId: 'u1',
+    stationId: 's1',
+    stationName: 'S1',
+    network: 'Test',
+    date: formatBookingDate(d),
+    timeSlot: '6:00 PM',
+    connector: 'CCS2',
+    powerKw: 50,
+    kwhUsed: 20,
+    cost: 360,
+    status: 'Completed',
+  });
+
+  const recentHeavy = computeStationHourQueueRisk({
+    stationId: 's1',
+    connectorCount: 1,
+    targetDate: now,
+    targetHour: 18,
+    bookings: [makeBk('1', veryRecentWed), makeBk('2', veryRecentWed), makeBk('3', recentWed)],
+    now,
+  });
+
+  const oldHeavy = computeStationHourQueueRisk({
+    stationId: 's1',
+    connectorCount: 1,
+    targetDate: now,
+    targetHour: 18,
+    bookings: [makeBk('4', oldWed), makeBk('5', oldWed), makeBk('6', oldWed)],
+    now,
+  });
+
+  assert.ok(recentHeavy.risk > oldHeavy.risk, 'Recent week bookings should produce higher queue risk');
+});
+
+test('stationScoring: preference learning boosts speed weight for fast-charger history', () => {
+  const fastBookings: Booking[] = [1, 2, 3].map((i) => ({
+    id: `fb-${i}`,
+    userId: 'user-fast',
+    stationId: 's1',
+    stationName: 'Fast',
+    network: 'Test',
+    date: '29 Jul 2026',
+    timeSlot: '2:00 PM',
+    connector: 'CCS2',
+    powerKw: 60,
+    kwhUsed: 25,
+    cost: 450,
+    status: 'Completed',
+  }));
+
+  const adapted = learnUserScoringWeights(fastBookings, SCORING_WEIGHTS.normal, false);
+  assert.ok(adapted.weights.speed > SCORING_WEIGHTS.normal.speed);
+  assert.equal(adapted.learnedPreferenceLabel, 'Adapted: prefers fast chargers');
+});
+
+test('vehicleDatabase: Nexon EV vs Tiago EV return distinct batteryKwh and realRangeKm', () => {
+  const nexon = getVehicleSpecs('Car', 'Tata Motors', 'Nexon EV');
+  const tiago = getVehicleSpecs('Car', 'Tata Motors', 'Tiago EV');
+  assert.equal(nexon.batteryKwh, 40.5);
+  assert.equal(nexon.realRangeKm, 325);
+  assert.equal(tiago.batteryKwh, 24);
+  assert.equal(tiago.realRangeKm, 210);
+});
+
+test('regression: OLS calibrates beta0Cost and beta1Cost from 3+ completed sessions', () => {
+  // Exact line: cost = 30 + 16 * kwh
+  const sessions: Booking[] = [
+    { id: '1', userId: 'u1', stationId: 's1', stationName: 'S', network: 'N', date: '1 Jul 2026', timeSlot: '10:00 AM', connector: 'CCS2', powerKw: 50, kwhUsed: 10, cost: 190, status: 'Completed' },
+    { id: '2', userId: 'u1', stationId: 's1', stationName: 'S', network: 'N', date: '2 Jul 2026', timeSlot: '10:00 AM', connector: 'CCS2', powerKw: 50, kwhUsed: 20, cost: 350, status: 'Completed' },
+    { id: '3', userId: 'u1', stationId: 's1', stationName: 'S', network: 'N', date: '3 Jul 2026', timeSlot: '10:00 AM', connector: 'CCS2', powerKw: 50, kwhUsed: 30, cost: 510, status: 'Completed' },
+  ];
+
+  const model = fitCostRegressionOLS(sessions);
+  assert.equal(model.isCalibrated, true);
+  assert.equal(model.sampleCount, 3);
+  assert.equal(model.beta1Cost, 16);
+  assert.equal(model.beta0Cost, 30);
 });

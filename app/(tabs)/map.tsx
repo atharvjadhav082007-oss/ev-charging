@@ -7,7 +7,7 @@ import * as Location from 'expo-location';
 import { colors } from '../../constants/colors';
 import { fonts } from '../../constants/fonts';
 import { stations as dummyStations, Station } from '../../data/dummyData';
-import { fetchOverpassStations } from '../../services/overpass';
+import { fetchOverpassStations, haversineDistance } from '../../services/overpass';
 import { Search, MapPin, Star, Zap } from 'lucide-react-native';
 
 const { width, height } = Dimensions.get('window');
@@ -80,13 +80,16 @@ export default function MapScreen() {
         setStationList(mappedStations);
         setApiError(null);
       } else {
+        const nearbyLocal = dummyStations.filter(
+          (s) => haversineDistance(lat, lng, s.lat, s.lng) <= 25
+        );
         setApiError('No stations found in this area');
-        setStationList(dummyStations);
+        setStationList(nearbyLocal);
       }
     } catch (err: any) {
       console.error('Error fetching from Overpass API:', err);
       setApiError(err.message || 'Failed to load live OSM data');
-      setStationList(dummyStations);
+      setStationList([]);
     } finally {
       setIsLoading(false);
     }
@@ -200,7 +203,7 @@ export default function MapScreen() {
       <View style={styles.mapArea}>
         <MapView
           provider={Platform.OS === 'android' ? PROVIDER_GOOGLE : undefined}
-          style={[StyleSheet.absoluteFill, { width: '100%', height: '100%' }]}
+          style={styles.map}
           showsUserLocation={true}
           showsMyLocationButton={true}
           initialRegion={initialRegion}
@@ -230,6 +233,12 @@ export default function MapScreen() {
           <View style={styles.loadingContainer}>
             <ActivityIndicator size="large" color={colors.accentGreen} />
             <Text style={styles.loadingText}>Locating & Fetching stations...</Text>
+          </View>
+        )}
+
+        {!isLoading && stationList.length === 0 && (
+          <View style={styles.emptyMapBanner}>
+            <Text style={styles.emptyMapText}>No EV stations found in this area</Text>
           </View>
         )}
 
@@ -400,6 +409,22 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: colors.textSecondary,
     marginTop: 10,
+  },
+  emptyMapBanner: {
+    position: 'absolute',
+    bottom: 52,
+    alignSelf: 'center',
+    backgroundColor: colors.cardSurface + 'EE',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  emptyMapText: {
+    fontFamily: fonts.dmSans.medium,
+    fontSize: 12,
+    color: colors.textSecondary,
   },
   markerDot: {
     width: 36,

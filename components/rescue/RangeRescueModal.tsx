@@ -21,12 +21,15 @@ import {
   type RescueCandidate,
 } from '../../lib/rangeRescue';
 import { normalizeVehicleCategory } from '../../lib/config';
+import { getVehicleSpecs } from '../../data/vehicleDatabase';
 
 interface RangeRescueModalProps {
   visible: boolean;
   onClose: () => void;
   batteryPct: number;
   vehicleType?: string;
+  vehicleBrand?: string;
+  vehicleModel?: string;
   acOn: boolean;
   onToggleAc: (next: boolean) => void;
   userCoords: { lat: number; lng: number } | null;
@@ -41,6 +44,8 @@ export default function RangeRescueModal({
   onClose,
   batteryPct,
   vehicleType,
+  vehicleBrand,
+  vehicleModel,
   acOn,
   onToggleAc,
   userCoords,
@@ -84,9 +89,11 @@ export default function RangeRescueModal({
     };
   }, [visible, lat, lng, stations]);
 
+  const specs = getVehicleSpecs(category, vehicleBrand, vehicleModel);
   const report = evaluateRangeRescue({
     batteryPct,
     vehicleType: category,
+    realRangeKm: specs.realRangeKm,
     acOn,
     userLat: lat,
     userLng: lng,

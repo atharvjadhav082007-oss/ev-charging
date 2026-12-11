@@ -21,6 +21,59 @@ export interface ScoredStation {
   bestSlotLabel: string;
   score: number;
   whyChips: string[];
+  learnedPreferenceLabel: string | null;
+}
+
+export interface ScoringWeights {
+  distance: number;
+  speed: number;
+  crowd: number;
+}
+
+/**
+ * On-device preference learning: inspects the user's past non-cancelled bookings
+ * to shift weights toward fast chargers (if they repeatedly choose >=50kW) or
+ * nearby/AC chargers (if they prefer lower-power local stops).
+ */
+export function learnUserScoringWeights(
+  userBookings: Booking[],
+  baseWeights: ScoringWeights,
+  isLowBattery: boolean
+): { weights: ScoringWeights; learnedPreferenceLabel: string | null } {
+  const valid = userBookings.filter((b) => b.status !== 'Cancelled');
+  if (valid.length < 2 || isLowBattery) {
+    return { weights: baseWeights, learnedPreferenceLabel: null };
+  }
+
+  const fastCount = valid.filter((b) => b.powerKw >= 50).length;
+  const fastRatio = fastCount / valid.length;
+
+  // Shift up to 0.12 between speed and distance based on user history
+  if (fastRatio >= 0.65) {
+    const shift = Math.min(0.12, baseWeights.distance - 0.15);
+    return {
+      weights: {
+        distance: Number((baseWeights.distance - shift).toFixed(2)),
+        speed: Number((baseWeights.speed + shift).toFixed(2)),
+        crowd: baseWeights.crowd,
+      },
+      learnedPreferenceLabel: 'Adapted: prefers fast chargers',
+    };
+  }
+
+  if (fastRatio <= 0.35) {
+    const shift = Math.min(0.12, baseWeights.speed - 0.15);
+    return {
+      weights: {
+        distance: Number((baseWeights.distance + shift).toFixed(2)),
+        speed: Number((baseWeights.speed - shift).toFixed(2)),
+        crowd: baseWeights.crowd,
+      },
+      learnedPreferenceLabel: 'Adapted: prefers closest chargers',
+    };
+  }
+
+  return { weights: baseWeights, learnedPreferenceLabel: null };
 }
 
 function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
@@ -30,9 +83,9 @@ function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): nu
   const a =
     Math.sin(dLat / 2) * Math.sin(dLat / 2) +
     Math.cos(lat1 * (Math.PI / 180)) *
-      Math.cos(lat2 * (Math.PI / 180)) *
-      Math.sin(dLon / 2) *
-      Math.sin(dLon / 2);
+    Math.cos(lat2 * (Math.PI / 180)) *
+    Math.sin(dLon / 2) *
+    Math.sin(dLon / 2);
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
@@ -61,16 +114,21 @@ export function recommendBestStations(params: {
   userLat: number;
   userLng: number;
   bookings: Booking[];
+  userId?: string;
   now?: Date;
 }): ScoredStation[] {
-  const { stations, vehicleType, batteryPct, userLat, userLng, bookings, now = new Date() } = params;
+  const { stations, vehicleType, batteryPct, userLat, userLng, bookings, userId, now = new Date() } = params;
   const compatible = stations.filter((s) => isStationCompatible(s, vehicleType));
   if (compatible.length === 0) return [];
 
-  const weights =
-    batteryPct <= LOW_BATTERY_SCORING_THRESHOLD_PCT
-      ? SCORING_WEIGHTS.lowBattery
-      : SCORING_WEIGHTS.normal;
+  const isLowBattery = batteryPct <= LOW_BATTERY_SCORING_THRESHOLD_PCT;
+  const baseWeights = isLowBattery ? SCORING_WEIGHTS.lowBattery : SCORING_WEIGHTS.normal;
+  const userBookings = userId ? bookings.filter((b) => b.userId === userId) : [];
+  const { weights, learnedPreferenceLabel } = learnUserScoringWeights(
+    userBookings,
+    baseWeights,
+    isLowBattery
+  );
 
   const currentHour = now.getHours();
   const distances = compatible.map((s) => haversineKm(userLat, userLng, s.lat, s.lng));
@@ -145,6 +203,7 @@ export function recommendBestStations(params: {
         chargerChip,
         crowdChip,
       ],
+      learnedPreferenceLabel,
     };
   });
 

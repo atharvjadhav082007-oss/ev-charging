@@ -36,6 +36,8 @@ import { useBatteryState } from '../../hooks/useBatteryState';
 import { useCachedBookings } from '../../hooks/useCachedBookings';
 import { useNearbyStations, type StationWithSource } from '../../hooks/useNearbyStations';
 import { recommendBestStations } from '../../lib/stationScoring';
+import { fitCostRegressionOLS, type CostRegressionModel } from '../../lib/regression';
+import { getVehicleSpecs } from '../../data/vehicleDatabase';
 import { RESCUE_TRIGGER_BATTERY_PCT, normalizeVehicleCategory } from '../../lib/config';
 import RangeRescueModal from '../../components/rescue/RangeRescueModal';
 
@@ -99,12 +101,14 @@ function VehicleCard({
   onChangeBattery,
   acOn,
   onToggleAc,
+  costModel,
 }: {
   vehicle: Vehicle;
   batteryPct: number;
   onChangeBattery: (val: number) => void;
   acOn: boolean;
   onToggleAc: (next: boolean) => void;
+  costModel: CostRegressionModel;
 }) {
   const [isEditingBattery, setIsEditingBattery] = useState(false);
   const [tempBatteryPct, setTempBatteryPct] = useState(String(batteryPct));
@@ -112,11 +116,12 @@ function VehicleCard({
 
   const beta0_time = 0.05;
   const beta1_time = 1.15;
-  const beta0_cost = 20;
-  const beta1_cost = 15;
+  const beta0_cost = costModel.beta0Cost;
+  const beta1_cost = costModel.beta1Cost;
   const beta2_cost = 2;
 
-  const batteryCapacity = vehicle.batteryKwh || 30;
+  const specs = getVehicleSpecs(vehicle.type, vehicle.brand, vehicle.model);
+  const batteryCapacity = vehicle.batteryKwh > 0 ? vehicle.batteryKwh : specs.batteryKwh;
   const remainingPct = Math.max(0, 100 - batteryPct);
   const deltaBatteryKwh = batteryCapacity * (remainingPct / 100);
 
@@ -228,7 +233,9 @@ function VehicleCard({
           </Text>
         </View>
         <View style={[styles.statBox, { flex: 1 }]}>
-          <Text style={styles.statBoxLabel}>Expected Cost</Text>
+          <Text style={styles.statBoxLabel}>
+            Expected Cost{costModel.isCalibrated ? ' (OLS)' : ''}
+          </Text>
           <Text style={styles.statBoxValue}>₹{expectedCost}</Text>
         </View>
       </View>
@@ -269,6 +276,7 @@ function VehicleCard({
 export default function DashboardScreen() {
   const router = useRouter();
   const storeUser = useAuthStore((s) => s.user);
+  const firebaseUid = useAuthStore((s) => s.firebaseUid);
   const userProfile = storeUser || fallbackUserProfile;
   const vehicles = userProfile.vehicles || [];
   const activeVehicle =
@@ -288,6 +296,14 @@ export default function DashboardScreen() {
 
   const [rescueVisible, setRescueVisible] = useState(false);
   const isOffline = stationsOffline || bookingsOffline;
+  const currentUserId = firebaseUid || 'anonymous';
+
+  const myBookings = useMemo(
+    () => bookings.filter((b) => b.userId === currentUserId),
+    [bookings, currentUserId]
+  );
+
+  const costModel = useMemo(() => fitCostRegressionOLS(myBookings), [myBookings]);
 
   const bestMatch = useMemo(() => {
     if (!userCoords || stations.length === 0) return null;
@@ -298,9 +314,10 @@ export default function DashboardScreen() {
       userLat: userCoords.lat,
       userLng: userCoords.lng,
       bookings,
+      userId: currentUserId,
     });
     return ranked[0] || null;
-  }, [stations, activeVehicle?.type, batteryPct, userCoords, bookings]);
+  }, [stations, activeVehicle?.type, batteryPct, userCoords, bookings, currentUserId]);
 
   const navigateToBooking = (station: Station, preselectedTime?: string) => {
     const withSource = station as StationWithSource;
@@ -405,6 +422,13 @@ export default function DashboardScreen() {
                   <Text style={styles.whyChipText}>{chip}</Text>
                 </View>
               ))}
+              {bestMatch.learnedPreferenceLabel && (
+                <View style={[styles.whyChip, { borderColor: colors.accentGreen }]}>
+                  <Text style={[styles.whyChipText, { color: colors.accentGreen }]}>
+                    {bestMatch.learnedPreferenceLabel}
+                  </Text>
+                </View>
+              )}
             </View>
             <Text style={styles.bestMatchAction}>
               Tap to book recommended slot ({bestMatch.bestSlotLabel}) →
@@ -446,6 +470,7 @@ export default function DashboardScreen() {
                 onChangeBattery={setBatteryPct}
                 acOn={acOn}
                 onToggleAc={setAcOn}
+                costModel={costModel}
               />
             );
           }}
@@ -516,6 +541,8 @@ export default function DashboardScreen() {
         onClose={() => setRescueVisible(false)}
         batteryPct={batteryPct}
         vehicleType={activeVehicle?.type}
+        vehicleBrand={activeVehicle?.brand}
+        vehicleModel={activeVehicle?.model}
         acOn={acOn}
         onToggleAc={setAcOn}
         userCoords={userCoords}

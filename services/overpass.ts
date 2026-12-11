@@ -2,6 +2,7 @@
  * Free OpenStreetMap (Photon + Nominatim) service for EV charging stations and nearby POIs.
  * Requires no API key and no billing account.
  */
+import { Platform } from 'react-native';
 import type { Connector } from '../data/dummyData';
 
 export interface OverpassStation {
@@ -52,15 +53,19 @@ export function formatDistance(km: number): string {
   return `${km.toFixed(1)} km`;
 }
 
-async function fetchJsonWithTimeout(url: string, timeoutMs = 8000): Promise<any | null> {
+async function fetchJsonWithTimeout(url: string, timeoutMs = 8000): Promise<{ ok: boolean; data: any | null }> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(url, { signal: controller.signal });
-    if (!response.ok) return null;
-    return await response.json();
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    if (Platform.OS !== 'web') {
+      headers['User-Agent'] = 'ChargeGoApp/1.0.0 (contact@chargego.app)';
+    }
+    const response = await fetch(url, { headers, signal: controller.signal });
+    if (!response.ok) return { ok: false, data: null };
+    return { ok: true, data: await response.json() };
   } catch {
-    return null;
+    return { ok: false, data: null };
   } finally {
     clearTimeout(timer);
   }
@@ -116,7 +121,8 @@ export async function fetchOverpassStations(
     }
   };
 
-  for (const photonData of photonResults) {
+  for (const photonRes of photonResults) {
+    const photonData = photonRes.data;
     if (!Array.isArray(photonData?.features)) continue;
     for (const feature of photonData.features) {
       const coords = feature?.geometry?.coordinates;
@@ -141,7 +147,8 @@ export async function fetchOverpassStations(
     }
   }
 
-  for (const nominatimData of nominatimResults) {
+  for (const nominatimRes of nominatimResults) {
+    const nominatimData = nominatimRes.data;
     if (!Array.isArray(nominatimData)) continue;
     for (const item of nominatimData) {
       const pLat = parseFloat(item.lat);
@@ -169,6 +176,11 @@ export async function fetchOverpassStations(
     }
   }
 
+  const anySucceeded = [...photonResults, ...nominatimResults].some((r) => r.ok);
+  if (!anySucceeded && stations.length === 0) {
+    throw new Error('Unable to reach OpenStreetMap servers');
+  }
+
   return stations.sort((a, b) => a.distanceKm - b.distanceKm).slice(0, maxResults);
 }
 
@@ -194,7 +206,8 @@ export async function fetchOverpassNearbyPOIs(
   const responses = await Promise.all(queries.map((q) => fetchJsonWithTimeout(q.url)));
   const pois: OverpassPOI[] = [];
 
-  responses.forEach((data, idx) => {
+  responses.forEach((res, idx) => {
+    const data = res.data;
     const type = queries[idx].type;
     if (!Array.isArray(data?.features)) return;
 

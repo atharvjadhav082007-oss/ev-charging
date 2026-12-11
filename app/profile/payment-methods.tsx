@@ -23,7 +23,7 @@ export default function PaymentMethodsScreen() {
           <ArrowLeft size={24} color={colors.textPrimary} />
         </Pressable>
         <Text style={styles.headerTitle}>Payment Methods</Text>
-        <View style={{ width: 24 }} /> {/* Empty view for balance */}
+        <View style={{ width: 24 }} />
       </View>
 
       

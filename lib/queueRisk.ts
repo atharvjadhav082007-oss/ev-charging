@@ -7,6 +7,7 @@ import {
   BASELINE_HOURLY_DEMAND,
   MIN_STATION_HISTORY_COUNT,
   QUEUE_RISK_THRESHOLDS,
+  WEEK_DECAY_WEIGHTS,
 } from './config';
 import { formatHourLabel, parseBookingDate, parseTimeSlotStart } from './dateUtils';
 
@@ -94,21 +95,25 @@ export function computeStationHourQueueRisk(params: {
     };
   }
 
-  // Average bookings for the same weekday and hour over the last 28 days (4 weeks)
-  const matchingSlotBookings = stationRecentBookings.filter((b) => {
+  // Exponential Time Decay across the last 4 weeks (0.45, 0.28, 0.17, 0.10)
+  const weekCounts = [0, 0, 0, 0];
+  for (const b of stationRecentBookings) {
     const d = parseBookingDate(b.date);
     const t = parseTimeSlotStart(b.timeSlot);
-    if (!d || !t) return false;
-    return (
-      d.getTime() >= windowStartMs &&
-      d.getTime() <= now.getTime() &&
-      d.getDay() === targetWeekday &&
-      t.hour === hour
-    );
-  });
+    if (!d || !t) continue;
+    if (d.getTime() < windowStartMs || d.getTime() > now.getTime()) continue;
+    if (d.getDay() !== targetWeekday || t.hour !== hour) continue;
 
-  const avgHistoricalBookings = matchingSlotBookings.length / 4;
-  const rawRisk = Math.min(1.5, (avgHistoricalBookings + upcomingNext60Min) / safeConnectors);
+    const daysAgo = Math.max(0, (now.getTime() - d.getTime()) / MS_PER_DAY);
+    const weekIdx = Math.min(3, Math.floor(daysAgo / 7));
+    weekCounts[weekIdx] += 1;
+  }
+
+  const weightedHistoricalBookings = weekCounts.reduce(
+    (sum, count, idx) => sum + count * WEEK_DECAY_WEIGHTS[idx],
+    0
+  );
+  const rawRisk = Math.min(1.5, (weightedHistoricalBookings + upcomingNext60Min) / safeConnectors);
   const level = classifyQueueRisk(rawRisk);
   const expectedWaitMinutes = Math.round(rawRisk * 18);
 

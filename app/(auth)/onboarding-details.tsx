@@ -7,7 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors } from '../../constants/colors';
 import { fonts } from '../../constants/fonts';
 import { UserProfile } from '../../data/dummyData';
-import { vehicleDatabase } from '../../data/vehicleDatabase';
+import { vehicleDatabase, getVehicleSpecs } from '../../data/vehicleDatabase';
 import { useVehicleStore } from '../../store/useVehicleStore';
 import { useAuthStore } from '../../store/useAuthStore';
 import Dropdown from '../../components/ui/Dropdown';
@@ -162,7 +162,8 @@ export default function OnboardingDetailsScreen() {
           placeholder="Select Model"
           onSelect={(val) => {
             setSelectedModel(val);
-            setSelectedBattery(0);
+            const specs = getVehicleSpecs(selectedType || 'Car', selectedBrand, val);
+            setSelectedBattery(specs.batteryKwh);
           }}
         />
 

@@ -59,10 +59,11 @@ export function getEfficiencyFactor(vehicleType: string | undefined, acOn: boole
 export function computeReachableRangeKm(
   batteryPct: number,
   vehicleType: string | undefined,
-  acOn: boolean
+  acOn: boolean,
+  realRangeKm?: number
 ): number {
   const category = normalizeVehicleCategory(vehicleType);
-  const fullRangeKm = VEHICLE_RANGES_KM[category];
+  const fullRangeKm = realRangeKm && realRangeKm > 0 ? realRangeKm : VEHICLE_RANGES_KM[category];
   const efficiencyFactor = getEfficiencyFactor(category, acOn);
   const usablePct = Math.max(0, batteryPct - SAFETY_RESERVE_PCT);
   return Number(((usablePct / 100) * fullRangeKm * efficiencyFactor).toFixed(1));
@@ -116,6 +117,7 @@ export async function fetchOsrmRoadDistanceKm(
 export function evaluateRangeRescue(params: {
   batteryPct: number;
   vehicleType?: string;
+  realRangeKm?: number;
   acOn: boolean;
   userLat: number;
   userLng: number;
@@ -127,6 +129,7 @@ export function evaluateRangeRescue(params: {
   const {
     batteryPct,
     vehicleType,
+    realRangeKm,
     acOn,
     userLat,
     userLng,
@@ -137,9 +140,9 @@ export function evaluateRangeRescue(params: {
   } = params;
 
   const category = normalizeVehicleCategory(vehicleType);
-  const fullRangeKm = VEHICLE_RANGES_KM[category];
+  const fullRangeKm = realRangeKm && realRangeKm > 0 ? realRangeKm : VEHICLE_RANGES_KM[category];
   const efficiencyFactor = getEfficiencyFactor(category, acOn);
-  const reachableRangeKm = computeReachableRangeKm(batteryPct, category, acOn);
+  const reachableRangeKm = computeReachableRangeKm(batteryPct, category, acOn, fullRangeKm);
   const effectiveFullRangeKm = fullRangeKm * efficiencyFactor;
 
   const compatible = stations.filter((s) => isStationCompatible(s, category));

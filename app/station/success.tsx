@@ -45,6 +45,13 @@ export default function BookingSuccessScreen() {
     ]).start();
   }, []);
 
+  const ownerPortalBaseUrl = (
+    process.env.EXPO_PUBLIC_OWNER_PORTAL_URL || 'http://localhost:5173'
+  ).replace(/\/+$/, '');
+  const qrValue = params.bookingId
+    ? `${ownerPortalBaseUrl}/scan?bookingId=${encodeURIComponent(params.bookingId)}`
+    : JSON.stringify({ bookingId: '' });
+
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.content}>
@@ -61,13 +68,13 @@ export default function BookingSuccessScreen() {
           <View style={styles.qrContainer}>
             <View style={styles.qrWrapper}>
               <QRCode
-                value={`https://google.com/search?q=${encodeURIComponent(params.stationName + ' charging ' + params.time)}`}
+                value={qrValue}
                 size={120}
                 color={colors.textPrimary}
                 backgroundColor={colors.cardSurface}
               />
             </View>
-            <Text style={styles.qrLabel}>Scan to view station details</Text>
+            <Text style={styles.qrLabel}>Scan at station to start charging</Text>
           </View>
 
           {/* Booking Details Card */}

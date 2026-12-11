@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import * as WebBrowser from 'expo-web-browser';
 import * as Google from 'expo-auth-session/providers/google';
 import { makeRedirectUri } from 'expo-auth-session';
+import Constants from 'expo-constants';
 import { colors } from '../../constants/colors';
 import { fonts } from '../../constants/fonts';
 import { useAuthStore } from '../../store/useAuthStore';
@@ -82,7 +83,7 @@ export default function LoginScreen() {
     } else if (response.type === 'error') {
       setGoogleLoading(false);
       const errorMsg = (response as any)?.error?.message || 'Google sign-in failed';
-      console.error('[Login] Google OAuth error:', errorMsg);
+      console.warn('[Login] Google OAuth error:', errorMsg);
       setError(`Google sign-in failed: ${errorMsg}`);
     } else if (response.type === 'dismiss' || response.type === 'cancel') {
       // User cancelled — silently reset, no error toast
@@ -166,7 +167,7 @@ export default function LoginScreen() {
       }
 
       const message = err?.message || 'Google sign-in failed. Please try again.';
-      console.error('[Login] Google sign-in error:', message);
+      console.warn('[Login] Google sign-in error:', message);
       setError(message);
     }
   };
@@ -202,7 +203,22 @@ export default function LoginScreen() {
     }
 
     // ── MOBILE: Use expo-auth-session ──
-    if (!process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID) {
+    const webClientId = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID;
+    const isExpoGo = Constants.appOwnership === 'expo';
+
+    if (isExpoGo) {
+      Alert.alert(
+        'Use Phone Sign-In in Expo Go',
+        'Google blocks OAuth inside Expo Go (package host.exp.exponent / exp:// redirect).\n\n' +
+          'In Expo Go, please sign in using Phone Number below (any 10-digit number + any 6-digit OTP works).\n\n' +
+          'Google Sign-In works in the standalone APK built with EAS.',
+        [{ text: 'OK' }]
+      );
+      setGoogleLoading(false);
+      return;
+    }
+
+    if (!webClientId) {
       Alert.alert(
         'Setup Required',
         'Google Sign-In requires an OAuth Web Client ID.\n\n' +
@@ -216,7 +232,7 @@ export default function LoginScreen() {
     }
 
     if (!request) {
-      console.error('[Login] Google auth request is not ready yet');
+      console.warn('[Login] Google auth request is not ready yet');
       setError('Google Sign-In is still loading. Please try again in a moment.');
       setGoogleLoading(false);
       return;
@@ -239,7 +255,7 @@ export default function LoginScreen() {
       // 'success' and 'error' types are handled by the useEffect watching `response`
     } catch (err: any) {
       setGoogleLoading(false);
-      console.error('[Login] promptAsync error:', err?.message || err);
+      console.warn('[Login] promptAsync error:', err?.message || err);
       setError('Failed to open Google Sign-In. Please try again.');
     }
   };
@@ -282,7 +298,7 @@ export default function LoginScreen() {
         style={styles.content}
       >
         <View style={styles.headerArea}>
-          <Text style={styles.logo}>⚡ ChargeGo</Text>
+          <Text style={styles.logo}>⚡ Evify</Text>
           <Text style={styles.welcome}>Welcome</Text>
           <Text style={styles.subtitle}>Sign in to book EV charging slots</Text>
         </View>

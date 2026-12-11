@@ -144,7 +144,7 @@ export default function SplashScreenPage() {
         ]}
       >
         <LightningBolt />
-        <Text style={styles.appName}>ChargeGo</Text>
+        <Text style={styles.appName}>Evify</Text>
         <Text style={styles.subtitle}>India's EV Network</Text>
       </Animated.View>
 

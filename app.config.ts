@@ -2,7 +2,7 @@ import { ExpoConfig, ConfigContext } from "expo/config";
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
-  name: "ChargeGo",
+  name: "Evify",
   slug: "chargeGo",
   version: "1.0.0",
   orientation: "portrait",
@@ -17,8 +17,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     [
       "expo-location",
       {
-        locationAlwaysAndWhenInUsePermission: "ChargeGo needs your location to find nearby EV charging stations.",
-        locationWhenInUsePermission: "ChargeGo needs your location to find nearby EV charging stations.",
+        locationAlwaysAndWhenInUsePermission: "Evify needs your location to find nearby EV charging stations.",
+        locationWhenInUsePermission: "Evify needs your location to find nearby EV charging stations.",
       }
     ],
   ],

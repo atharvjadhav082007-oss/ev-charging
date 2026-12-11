@@ -7,7 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors } from '../../constants/colors';
 import { fonts } from '../../constants/fonts';
 import { vehicleBrands, brandChips, Vehicle } from '../../data/dummyData';
-import { vehicleDatabase } from '../../data/vehicleDatabase';
+import { vehicleDatabase, getVehicleSpecs } from '../../data/vehicleDatabase';
 import { useVehicleStore } from '../../store/useVehicleStore';
 import { useAuthStore } from '../../store/useAuthStore';
 import { ArrowLeft } from 'lucide-react-native';
@@ -150,7 +150,11 @@ export default function AddVehicleScreen() {
               value={selectedModel}
               options={models}
               placeholder="Select Model"
-              onSelect={(val) => setSelectedModel(val)}
+              onSelect={(val) => {
+                setSelectedModel(val);
+                const specs = getVehicleSpecs(localType, selectedBrand, val);
+                setSelectedBattery(specs.batteryKwh);
+              }}
             />
 
         {/* RTO Number */}

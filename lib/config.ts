@@ -95,6 +95,12 @@ export const BASELINE_HOURLY_DEMAND: readonly number[] = [
 /** Minimum number of recent bookings required before trusting station history over baseline. */
 export const MIN_STATION_HISTORY_COUNT = 2;
 
+/**
+ * Exponential time-decay weights across the last 4 weeks (sum = 1.0).
+ * Index 0 = most recent 7 days (0.45), Index 3 = 22-28 days ago (0.10).
+ */
+export const WEEK_DECAY_WEIGHTS: readonly [number, number, number, number] = [0.45, 0.28, 0.17, 0.10];
+
 /** Scoring weights for Best Match station recommender. */
 export const SCORING_WEIGHTS = {
   normal: {

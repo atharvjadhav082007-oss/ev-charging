@@ -51,15 +51,17 @@ export function useNearbyStations() {
 
     try {
       const osmStations = await fetchOverpassStations(lat, lng, 25000, 15);
-      const localMapped: StationWithSource[] = localStations.map((s) => {
-        const km = haversineDistance(lat, lng, s.lat, s.lng);
-        return {
-          ...s,
-          distance: formatDistance(km),
-          localStationId: s.id,
-          isExternal: false,
-        };
-      });
+      const localMapped: StationWithSource[] = localStations
+        .filter((s) => haversineDistance(lat, lng, s.lat, s.lng) <= 25)
+        .map((s) => {
+          const km = haversineDistance(lat, lng, s.lat, s.lng);
+          return {
+            ...s,
+            distance: formatDistance(km),
+            localStationId: s.id,
+            isExternal: false,
+          };
+        });
 
       const osmMapped: StationWithSource[] = osmStations.map((s) => {
         const matchedLocal = localStations.find(
@@ -103,7 +105,7 @@ export function useNearbyStations() {
       );
 
       setStations(merged);
-      setIsOffline(osmStations.length === 0);
+      setIsOffline(false);
       AsyncStorage.setItem(STORAGE_KEYS.cachedStations, JSON.stringify(merged)).catch(() => {});
     } catch (err: any) {
       setIsOffline(true);
@@ -114,12 +116,14 @@ export function useNearbyStations() {
           setStations(JSON.parse(cached));
         } else {
           setStations(
-            localStations.map((s) => ({
-              ...s,
-              distance: formatDistance(haversineDistance(lat, lng, s.lat, s.lng)),
-              localStationId: s.id,
-              isExternal: false,
-            }))
+            localStations
+              .filter((s) => haversineDistance(lat, lng, s.lat, s.lng) <= 25)
+              .map((s) => ({
+                ...s,
+                distance: formatDistance(haversineDistance(lat, lng, s.lat, s.lng)),
+                localStationId: s.id,
+                isExternal: false,
+              }))
           );
         }
       } catch {
