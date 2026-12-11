@@ -1,114 +1,104 @@
 # ChargeGo
 
-ChargeGo is a premium, feature-rich EV Charging Slot Booking mobile application built specifically for the Indian market. Built using React Native and Expo, ChargeGo offers electric vehicle owners a seamless way to locate charging stations, check connector availability, reserve slots, track real-time charging sessions, and analyze consumption metrics.
+ChargeGo is an EV Charging Slot Booking and Smart Range Assistant mobile application built for the Indian market with React Native, Expo SDK 56, TypeScript, Firebase Firestore, and 100% free OpenStreetMap APIs.
 
 ---
 
 ## 📱 Key Features
 
 ### 🔐 1. Authentication & Onboarding
-- **Phone Auth Simulation:** Smooth mobile number input with interactive OTP verification.
-- **Tailored Onboarding:** User registration with name, email, and location.
-- **Vehicle Profile Creation:** Select vehicle brand and model (e.g., Tata Nexon EV, MG ZS EV, Ola S1 Pro) to automatically populate matching connector configurations.
+- **Google Sign-In:** Firebase Auth + `expo-auth-session` on mobile and `signInWithPopup` on web.
+- **Phone OTP Sign-In:** Firebase Phone Auth with Demo Mode fallback on mobile.
+- **Vehicle Onboarding:** Select vehicle category (`Car`, `Bike`, `Scooty`, `E-Rickshaw`), brand/model, and Indian RTO registration number.
 
-### 📊 2. Dashboard
-- **Quick Statistics:** Quick access to total power consumed, wallet balance, and active session statuses.
-- **Active Session Card:** Real-time visibility into ongoing charges with a progress indicator.
-- **Quick Actions:** Easy links to book a slot, locate stations, and view history.
+### 🧠 2. On-Device Smart Features (Zero Paid APIs)
+- **Best Match Card:** Recommends the top compatible station on Home using weighted distance, charger-speed fit, and live/baseline queue risk (`Low crowd until X PM`), with `"Why this?"` chips and one-tap pre-selected slot booking.
+- **Range Rescue Mode (`<= 20%` Battery):** Calculates reachable range with traffic (`0.85`) and Car A/C (`-0.07`) factors, fetches road distance via public OSRM (`3s` timeout + `1.3×` Haversine fallback), enforces a `5%` arrival reserve, and provides eco-driving speed, ETA, and one-tap Google/Apple Maps directions.
+- **Persisted Battery % Stepper:** Adjust battery % directly on Home (`AsyncStorage` persisted) with 22kW/50kW time and cost estimates.
 
-### 🗺️ 3. Interactive Map
-- **Custom Map Pins:** Powered by `react-native-maps`, showing charging stations across major Indian cities (Mumbai, Bangalore, Pune, Delhi).
-- **Search & Filters:** Search for specific locations and filter by charger type (AC/DC), speed (Fast/Slow), and availability.
-- **Station Preview:** Quick-glance sheet showing key station info directly from the map pins.
+### 🗺️ 3. Free OpenStreetMap Discovery & Maps
+- **Cross-Platform Maps:** Leaflet inside `react-native-webview` (works in Expo Go without native builds) and `react-leaflet` on web.
+- **Zero-Key Station & POI Search:** Uses OpenStreetMap **Photon** + **Nominatim** for EV charging stations, city search, and nearby cafés/restaurants/parks (`While You Charge`).
 
-### 🔌 4. Station Details & Slot Booking
-- **Connector Status:** View connector types (CCS2, Type 2, CHAdeMO) with real-time status (Available, In Use, Offline).
-- **Interactive Booking:** Choose dates and browse available time slots in an intuitive, grid-based format.
-- **Animated Success:** Polished Lottie-style checkout transition indicating successful reservations.
+### 🔌 4. Real-Time Slot Booking & Greenest Slot
+- **Live Slot Locking:** Global Firestore `onSnapshot` listener locks booked 30-minute slots across users.
+- **Greenest & Fastest Badges:** `TimeSlotGrid` highlights **`🌱 Greenest Slot`** (10:00–16:00 solar window + low crowd) and **`⚡ Fastest`** (lowest expected wait), with a 7 PM peak comparison estimate.
+- **QR Confirmation & Trips:** Animated confirmation with QR code, plus Upcoming/Past trips and real Firestore cancellation.
 
-### ⚡ 5. Real-Time Session Tracker
-- **Dynamic SOC Ring:** SVG-based state of charge (SOC) ring animation visualizing active charging progress.
-- **Charging Telemetry:** Displays current power output (kW), voltage, current, and estimated time remaining.
-- **Live Power Graph:** Renders real-time power draw variations using smooth vector lines.
-
-### 📉 6. Analytics & Statistics
-- **Victory Native Visualizations:**
-  - **Area Chart:** Weekly and monthly energy consumption trends (kWh).
-  - **Bar Chart:** Cost distributions per charging session.
-  - **Pie Chart:** Breakdown of charging sessions by connector type used.
+### 📊 5. Real Analytics & Offline Support
+- **Real User Stats:** Computes total sessions, total kWh, CO₂ saved vs petrol, ₹ saved vs petrol, monthly/network charts, charging-hour histogram, and natural-language insights from your Firestore bookings.
+- **Offline Cache:** Caches stations and bookings in `AsyncStorage` and displays an **`Offline`** badge when disconnected.
 
 ---
 
 ## 🛠️ Tech Stack
 
-- **Framework:** [React Native](https://reactnative.dev/) with [Expo SDK 56](https://docs.expo.dev/) (utilizing **Expo Router** for nested file-based navigation).
-- **State Management:** [Zustand](https://github.com/pmndrs/zustand) for fast, lightweight local and global application states.
-- **Backend Integrations:** Firebase (Authentication, Firestore Database, and Realtime Database structure).
-- **Data Visualization:** [Victory Native](https://formidable.com/open-source/victory-native/) for charts and statistical representations.
-- **Styling:** Custom Vanilla React Native StyleSheet system with a dark-mode theme utilizing neon accents (`#10B981` / Emerald Green).
-- **Animations:** `react-native-reanimated` and SVG paths for highly responsive UI transitions and progress displays.
-- **Typography:**
-  - **Sora:** Bold, geometric headings.
-  - **DM Sans:** Clean, highly readable body copy.
-  - **JetBrains Mono:** High-contrast monospaced font for telemetry numbers and metrics.
+- **Framework:** React Native (`0.85.3`) + Expo SDK 56 (`expo-router` v56) + TypeScript
+- **State & Storage:** Zustand + `@react-native-async-storage/async-storage`
+- **Backend:** Firebase Authentication + Cloud Firestore
+- **Maps & Routing (Free):** OpenStreetMap (Leaflet, Photon, Nominatim, OSRM)
+- **Charts & Icons:** `react-native-svg`, `lucide-react-native`, `react-native-qrcode-svg`
 
 ---
 
 ## 🚀 Getting Started
 
 ### Prerequisites
-
-Make sure you have Node.js (v18+) and npm installed on your machine.
+- Node.js (v18+; tested on v25)
+- Expo Go (SDK 56) on Android/iOS, or an Android emulator / web browser
 
 ### Installation
+```powershell
+cd "d:\LAST  ASEP\asep _progress\chargeGo"
+npm install --legacy-peer-deps
+```
 
-1. **Clone the Repository:**
-   ```bash
-   git clone https://github.com/atharvjadhav082007-oss/ev-charging.git
-   cd ev-charging
-   ```
+### Environment Variables (`.env`)
+Configure your Firebase and Google OAuth keys in `.env`:
+```env
+EXPO_PUBLIC_FIREBASE_API_KEY=...
+EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN=...
+EXPO_PUBLIC_FIREBASE_PROJECT_ID=...
+EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET=...
+EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=...
+EXPO_PUBLIC_FIREBASE_APP_ID=...
+EXPO_PUBLIC_FIREBASE_MEASUREMENT_ID=...
 
-2. **Install Dependencies:**
-   Install using legacy peer dependency resolution due to strict Expo version alignments:
-   ```bash
-   npm install --legacy-peer-deps
-   ```
-
-3. **Configure Firebase:**
-   Create a standard Firebase project and specify your credentials inside `firebase/config.ts`:
-   ```typescript
-   const firebaseConfig = {
-     apiKey: "YOUR_API_KEY",
-     authDomain: "YOUR_AUTH_DOMAIN",
-     projectId: "YOUR_PROJECT_ID",
-     storageBucket: "YOUR_STORAGE_BUCKET",
-     messagingSenderId: "YOUR_MESSAGING_SENDER_ID",
-     appId: "YOUR_APP_ID"
-   };
-   ```
+EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID=...
+EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID=...
+```
+*(No Google Maps or OpenStreetMap API key is required for map tiles, station search, or routing.)*
 
 ---
 
-## 🏃 Running the Application
+## 🏃 Running & Testing
 
-To run the application locally and preview it on your mobile device (using the Expo Go app):
+```powershell
+# Start Metro dev server (Expo Go)
+npx expo start -c
 
-1. **Start the Development Server:**
-   ```bash
-   npm run dev
-   ```
-   *or*
-   ```bash
-   npx expo start
-   ```
+# Start with tunnel (if phone and PC are on different networks)
+npx expo start --tunnel -c
 
-2. **Run with Tunneling (for remote loading/physical devices outside local network):**
-   ```bash
-   npx expo start --tunnel
-   ```
+# Run on Android / Web
+npm run android
+npm run web
 
-3. **Open on Devices:**
-   - Scan the QR code with your iOS Camera or Android Expo Go application to load the live bundle.
+# TypeScript check & Unit tests
+npx tsc --noEmit
+npm test
+
+# Optional: Seed or clear 4 weeks of demo bookings (isDemo: true)
+npm run seed:demo
+npm run seed:clear
+```
+
+### Building an Android APK (EAS)
+```powershell
+eas login
+eas env:push --environment preview
+eas build -p android --profile preview
+```
 
 ---
 
@@ -116,21 +106,22 @@ To run the application locally and preview it on your mobile device (using the E
 
 ```text
 chargeGo/
-├── app/                  # Expo Router paths and tab configurations
-│   ├── (auth)/           # Onboarding, Login, OTP, and Vehicle selection screens
-│   ├── (tabs)/           # Dashboard, Map, Trips, Statistics, and Profile tabs
-│   └── station/          # Details, Slot Booking, Session Tracker, and Success states
-├── components/           # Reusable UI components
-│   ├── booking/          # Time grids, date strips, and summary components
-│   ├── charts/           # Area, Bar, and Pie components powered by Victory Native
-│   └── ui/               # Core design tokens, SOC rings, buttons, and badges
-├── data/                 # Dummy data structures and assets
-├── firebase/             # Authentication wrappers and database actions
-└── store/                # Zustand stores for Auth, Bookings, and Vehicle states
+├── app/                    # Expo Router screens ((auth), (tabs), profile, station)
+├── components/             # Map, booking, charts, rescue modal, and UI components
+├── constants/              # Light theme color tokens and font definitions
+├── data/                   # Station fallbacks and Indian EV vehicle database
+├── firebase/               # Firebase initialization, auth, user profile, and bookings
+├── hooks/                  # Persisted battery state, cached bookings, nearby stations
+├── lib/                    # Pure typed logic (config, rangeRescue, queueRisk, stationScoring, greenestSlot, impact)
+├── scripts/                # Demo Firestore seeding CLI (seedDemo.mjs)
+├── services/               # Free OpenStreetMap (Photon + Nominatim) service
+├── store/                  # Zustand stores (Auth, Booking, Vehicle)
+├── firestore.indexes.json  # Composite Firestore indexes for bookings queries
+└── FEATURE_STATUS.md       # Detailed feature & implementation audit
 ```
 
 ---
 
 ## 📜 License
 
-Distributed under the MIT License. See `LICENSE` for more details.
+Distributed under the MIT License. See [LICENSE](LICENSE) for more details.
